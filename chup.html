@@ -11,11 +11,20 @@ button,input{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin
 #msg{margin-top:8px;padding:12px;font-size:20px;font-weight:700;background:#eee;word-break:break-all}
 #msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.lon{background:#ffe38a}
 #tayNut{background:#c62828;color:#fff;border:0;border-radius:6px}
+#khung{position:relative;margin-top:8px}
+#cam video{width:100%!important;height:60vh!important;object-fit:contain;background:#000;display:block}
+#tam,#tich{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:5}
+#tam{width:24px;height:24px}
+#tich{display:none;width:200px;height:200px;border-radius:50%;background:#00a843;color:#fff;font-size:140px;line-height:200px;text-align:center}
 </style>
 </head>
 <body>
 <button id="bCam">Bật camera</button>
-<div id="cam"></div>
+<div id="khung">
+  <div id="cam"></div>
+  <svg id="tam" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="8" fill="#f00" stroke="#fff" stroke-width="3"/></svg>
+  <div id="tich">✔</div>
+</div>
 <div id="msg">Bấm Bật camera</div>
 <div id="cho"></div>
 <input id="ma" placeholder="Mã gõ tay (để trống: Gemini đọc)" autocapitalize="characters">
@@ -31,7 +40,14 @@ var da = {}, luc = {}, dang = false, audio, db;
 // Kho chờ gửi: ảnh được giữ trong máy cho tới khi Google nhận xong
 var mo = indexedDB.open('chup', 1);
 mo.onupgradeneeded = function () { mo.result.createObjectStore('q', { keyPath: 'id' }); };
-mo.onsuccess = function () { db = mo.result; gui(); };
+mo.onsuccess = function () {
+  db = mo.result;
+  kho('readonly').openCursor().onsuccess = function (e) {
+    var c = e.target.result;
+    if (c) { if (c.value.code) da[c.value.code] = true; c.continue(); } else gui();
+  };
+  taiDs();
+};
 function kho(che) { return db.transaction('q', che).objectStore('q'); }
 
 function caiDat() {
@@ -39,6 +55,7 @@ function caiDat() {
   var k = prompt('Mật khẩu:', cfg.khoa || ''); if (k === null) return;
   cfg = { url: u.trim(), khoa: k.trim() };
   try { localStorage.setItem('cfgChup', JSON.stringify(cfg)); } catch (e) {}
+  taiDs();
 }
 function moAm() { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); }
 function keu(f, n, dai) {
@@ -50,6 +67,22 @@ function keu(f, n, dai) {
 }
 function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
 function dem() { if (db) kho('readonly').count().onsuccess = function (e) { $('cho').textContent = 'Đang chờ gửi: ' + e.target.result + ' ảnh'; }; }
+
+var hen;
+function trung(code) {
+  $('tich').style.display = 'block';
+  clearTimeout(hen); hen = setTimeout(function () { $('tich').style.display = 'none'; }, 1500);
+  keu(400, 3, 0.12);
+  bao('✔ Đã chụp rồi: ' + code, 'ok');
+}
+function taiDs() {
+  if (!cfg.url) return;
+  goi({ viec: 'ds' }).then(function (r) {
+    if (r.loi) { bao('Chưa tải được danh sách mã: ' + r.loi, 'lon'); return; }
+    r.ds.forEach(function (c) { da[c] = true; });
+    bao('Đã tải ' + r.ds.length + ' mã cũ', 'ok');
+  }).catch(function (e) { bao('Chưa tải được danh sách mã: ' + e.message, 'lon'); });
+}
 
 function chup(code, tay) {
   var v = document.querySelector('#cam video');
@@ -82,7 +115,7 @@ function gui() {
       dang = false;
       if (r.loi) { bao(r.loi + ' (ảnh vẫn giữ)', 'lon'); return; }
       kho('readwrite').delete(it.id).onsuccess = function () { dem(); gui(); };
-      if (r.kq === 'trung') { keu(700, 2, 0.35); bao('ĐƠN TRÙNG, không lưu: ' + r.code, 'trung'); }
+      if (r.kq === 'trung') trung(r.code);
     }).catch(function (er) { dang = false; bao('Chưa gửi được: ' + er.message, 'lon'); });
   };
 }
@@ -94,7 +127,7 @@ function thay(c) {
   var now = Date.now(), moi = now - (luc[c] || 0) > 3000;
   luc[c] = now;
   if (!moi) return;
-  if (da[c]) { keu(700, 2, 0.35); bao('Đã chụp rồi: ' + c, 'trung'); return; }
+  if (da[c]) { trung(c); return; }
   // chờ nửa giây cho tay đứng yên rồi mới chụp
   da[c] = true; bao('Giữ yên...', 'lon');
   setTimeout(function () { if (!chup(c, false)) delete da[c]; }, 500);
@@ -109,13 +142,15 @@ $('bCam').onclick = function () {
       fps: 20,
       videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
     }, thay)
+    .then(function () { $('tam').removeAttribute('hidden'); })
     .catch(function (e) { $('bCam').disabled = false; bao('Không mở được camera: ' + e, 'trung'); });
 };
 $('tayNut').onclick = function () {
   moAm();
   var c = $('ma').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (c && c.length < 8) { bao('Mã quá ngắn', 'trung'); return; }
-  if (chup(c, true)) $('ma').value = '';
+  if (c && da[c]) { trung(c); $('ma').value = ''; return; }
+  if (chup(c, true)) { if (c) da[c] = true; $('ma').value = ''; }
 };
 $('bXong').onclick = function () {
   bao('Đang cập nhật bảng...');
