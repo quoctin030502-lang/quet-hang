@@ -23,6 +23,7 @@ button,select,input{font-size:17px;padding:12px;width:100%;box-sizing:border-box
 <div id="msg">Bấm Bật camera để quét</div>
 <div id="cho"></div>
 <input id="tay" placeholder="Gõ mã rồi Enter (khi camera không đọc được)">
+<button id="bDen" hidden>Bật / tắt đèn</button>
 <button id="bTao">Tạo file hôm nay</button>
 <button id="bCai">Cài đặt link và mật khẩu</button>
 <script>
@@ -108,13 +109,25 @@ $('bCam').onclick = function () {
   moAm();
   $('bCam').disabled = true;
   var F = Html5QrcodeSupportedFormats;
-  new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.CODE_39, F.QR_CODE] })
-    .start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, function (c) {
+  may = new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.QR_CODE], experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+  may.start({ facingMode: 'environment' }, {
+      fps: 25,
+      qrbox: function (w, h) { return { width: Math.floor(w * 0.96), height: Math.floor(h * 0.5) }; },
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
+    }, function (c) {
       var now = Date.now(), moi = c !== cuoi || now - luc > 2500;
       cuoi = c; luc = now;   // giữ nguyên trước camera thì không quét lặp
-      if (moi) nhan(c);
+      if (!moi || /^http/i.test(c)) return;   // QR quảng cáo: bỏ qua
+      if (!/^(?=.*\d)[A-Z0-9]{8,30}$/i.test(c.trim())) { bao('QR này không phải mã vận đơn: ' + c.slice(0, 60), 'lon'); return; }
+      nhan(c);
     })
+    .then(function () { $('bDen').hidden = false; })
     .catch(function (e) { $('bCam').disabled = false; bao('Không mở được camera: ' + e, 'trung'); });
+};
+var may, den = false;
+$('bDen').onclick = function () {
+  den = !den;
+  may.applyVideoConstraints({ advanced: [{ torch: den }] }).catch(function () { bao('Máy không bật đèn được', 'lon'); });
 };
 $('tay').onkeydown = function (e) { if (e.key === 'Enter') { moAm(); nhan(this.value); this.value = ''; } };
 $('bCai').onclick = caiDat;
