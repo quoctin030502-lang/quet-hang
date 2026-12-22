@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quét hàng hoàn</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+body{margin:0;padding:10px;font-family:system-ui,sans-serif;background:#fff;color:#000}
+button,select,input{font-size:17px;padding:12px;width:100%;box-sizing:border-box;margin-top:8px}
+.hai{display:flex;gap:8px}
+#cam{margin-top:8px}
+#msg{margin-top:10px;padding:14px;font-size:20px;font-weight:700;background:#eee;word-break:break-all}
+#msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.lon{background:#ffe38a}
+</style>
+</head>
+<body>
+<div class="hai">
+  <select id="col"><option value="0">Ghi vào cột A</option><option value="1">Ghi vào cột B</option></select>
+  <button id="bCam">Bật camera</button>
+</div>
+<div id="cam"></div>
+<div id="msg">Bấm Bật camera để quét</div>
+<div id="cho"></div>
+<input id="tay" placeholder="Gõ mã rồi Enter (khi camera không đọc được)">
+<button id="bTao">Tạo file hôm nay</button>
+<button id="bCai">Cài đặt link và mật khẩu</button>
+<script>
+var $ = function (i) { return document.getElementById(i); };
+function doc(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+function luu(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+var cfg = doc('cfg', {}), hang = doc('hang', []), dang = false, cuoi = '', luc = 0, audio;
+var st = { h: null, so: 0, nghi: null };
+
+function caiDat() {
+  var u = prompt('Link web app (đuôi /exec):', cfg.url || ''); if (u === null) return;
+  var k = prompt('Mật khẩu:', cfg.khoa || ''); if (k === null) return;
+  cfg = { url: u.trim(), khoa: k.trim() }; luu('cfg', cfg);
+}
+function moAm() { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); }
+function keu(ds, dai) {
+  if (!audio) return;
+  ds.forEach(function (f, i) {
+    var o = audio.createOscillator(), t = audio.currentTime + i * (dai + 0.06);
+    o.type = 'square'; o.frequency.value = f; o.connect(audio.destination);
+    o.start(t); o.stop(t + dai);
+  });
+}
+function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+function dem() { $('cho').textContent = hang.length ? 'Đang chờ ghi: ' + hang.length + ' mã' : ''; }
+
+function goi(body) {
+  body.khoa = cfg.khoa;
+  return fetch(cfg.url, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+}
+
+function nhan(code) {
+  code = code.trim();
+  if (!code) return;
+  if (/^http/i.test(code)) { keu([300, 300], 0.3); bao('LINK, không phải mã vận đơn', 'lon'); return; }
+  if (!cfg.url) { caiDat(); return; }
+  var now = Date.now();
+  hang.push({ viec: 'quet', code: code, col: +$('col').value, ts: now, id: now + '-' + code });
+  luu('hang', hang); dem();
+  keu([1800], 0.05);
+  bao('Đang ghi ' + code);
+  gui();
+}
+
+function gui() {
+  if (dang || !hang.length) return;
+  dang = true;
+  goi(hang[0]).then(function (r) {
+    dang = false;
+    if (r.loi) { keu([250, 250, 250], 0.3); bao(r.loi + ' (mã vẫn được giữ)', 'trung'); return; }
+    hang.shift(); luu('hang', hang); dem();
+    if (r.kq === 'ok') { keu([2400], 0.25); bao('Đã ghi ' + r.code, 'ok'); lonHang(r); }
+    else if (r.kq === 'trung') { keu([2800, 2800], 0.16); bao('ĐƠN TRÙNG: ' + r.code, 'trung'); }
+    else { keu([700, 700], 0.4); bao('Mã đã có ở cột kia: ' + r.code, 'lon'); }
+    gui();
+  }).catch(function () { dang = false; bao('Mất mạng, sẽ tự gửi lại (mã không mất)', 'lon'); });
+}
+
+// Cảnh báo lộn hãng, cùng luật với sidebar: chuỗi từ 5 mã, chờ mã sau xác nhận
+function lonHang(r) {
+  var h = r.hang, n = st.nghi, lot = null;
+  if (n) {
+    if (h === st.h) { lot = n; st.nghi = null; st.so++; }
+    else if (h === n.hang) { st.nghi = null; st.h = h; st.so = 2; }
+    else { lot = n; st.nghi = { hang: h, code: r.code }; }
+  } else if (h === st.h) st.so++;
+  else if (st.h && st.so >= 5) st.nghi = { hang: h, code: r.code };
+  else { st.h = h; st.so = 1; }
+  if (lot) {
+    keu([2800, 2800, 2800, 2800, 2800, 2800], 0.12);
+    if (navigator.vibrate) navigator.vibrate([500, 200, 500]);
+    setTimeout(function () { alert('LỘN LOẠI HÀNG: ' + lot.hang + ' lọt vào chuỗi ' + st.h + ': ' + lot.code); }, 900);
+  }
+}
+
+$('bCam').onclick = function () {
+  moAm();
+  $('bCam').disabled = true;
+  var F = Html5QrcodeSupportedFormats;
+  new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.CODE_39, F.QR_CODE] })
+    .start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, function (c) {
+      var now = Date.now(), moi = c !== cuoi || now - luc > 2500;
+      cuoi = c; luc = now;   // giữ nguyên trước camera thì không quét lặp
+      if (moi) nhan(c);
+    })
+    .catch(function (e) { $('bCam').disabled = false; bao('Không mở được camera: ' + e, 'trung'); });
+};
+$('tay').onkeydown = function (e) { if (e.key === 'Enter') { moAm(); nhan(this.value); this.value = ''; } };
+$('bCai').onclick = caiDat;
+$('bTao').onclick = function () {
+  if (!cfg.url) return caiDat();
+  var b = this; b.disabled = true; bao('Đang tạo file...');
+  goi({ viec: 'tao' }).then(function (r) { bao(r.loi || r.msg, r.loi ? 'trung' : 'ok'); if (!r.loi) gui(); })
+    .catch(function () { bao('Mất mạng, thử lại', 'lon'); })
+    .then(function () { b.disabled = false; });
+};
+setInterval(gui, 5000);
+dem();
+</script>
+</body>
+</html>
