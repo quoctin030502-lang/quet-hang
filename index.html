@@ -78,7 +78,13 @@ function gui() {
     else if (r.kq === 'trung') { keu([2800, 2800], 0.16); bao('ĐƠN TRÙNG: ' + r.code, 'trung'); }
     else { keu([700, 700], 0.4); bao('Mã đã có ở cột kia: ' + r.code, 'lon'); }
     gui();
-  }).catch(function () { dang = false; bao('Mất mạng, sẽ tự gửi lại (mã không mất)', 'lon'); });
+  }).catch(function (e) {
+    dang = false;
+    var u = cfg.url || '';
+    var dung = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
+    bao('Chưa gửi được (mã không mất). Lỗi: ' + e.name + ' - ' + e.message +
+      '. Link đã lưu ' + (dung ? 'ĐÚNG dạng' : 'SAI dạng') + ', dài ' + u.length + ' ký tự', 'lon');
+  });
 }
 
 // Cảnh báo lộn hãng, cùng luật với sidebar: chuỗi từ 5 mã, chờ mã sau xác nhận
