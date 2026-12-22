@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chụp hàng hoàn</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+body{margin:0;padding:8px;font-family:system-ui,sans-serif;background:#fff;color:#000}
+button,input{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin-top:8px}
+#msg{margin-top:8px;padding:12px;font-size:20px;font-weight:700;background:#eee;word-break:break-all}
+#msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.lon{background:#ffe38a}
+#tayNut{background:#c62828;color:#fff;border:0;border-radius:6px}
+</style>
+</head>
+<body>
+<button id="bCam">Bật camera</button>
+<div id="cam"></div>
+<div id="msg">Bấm Bật camera</div>
+<div id="cho"></div>
+<input id="ma" placeholder="Mã gõ tay (để trống: Gemini đọc)" autocapitalize="characters">
+<button id="tayNut">📷 Chụp tay</button>
+<button id="bXong">Xong đợt: cập nhật bảng</button>
+<button id="bCai">Cài đặt link và mật khẩu</button>
+<script>
+var $ = function (i) { return document.getElementById(i); };
+var cfg = {}; try { cfg = JSON.parse(localStorage.getItem('cfgChup')) || {}; } catch (e) {}
+var MAU = /^(SPXVN[A-Z0-9]{8,}|8\d{11}|[A-Z]{2}\d{9}VN|VTPVN\d+|NLVN[A-Z0-9]+|VNGH\d+|G[A-Z0-9]{7})$/;
+var da = {}, luc = {}, dang = false, audio, db;
+
+// Kho chờ gửi: ảnh được giữ trong máy cho tới khi Google nhận xong
+var mo = indexedDB.open('chup', 1);
+mo.onupgradeneeded = function () { mo.result.createObjectStore('q', { keyPath: 'id' }); };
+mo.onsuccess = function () { db = mo.result; gui(); };
+function kho(che) { return db.transaction('q', che).objectStore('q'); }
+
+function caiDat() {
+  var u = prompt('Link web app (đuôi /exec):', cfg.url || ''); if (u === null) return;
+  var k = prompt('Mật khẩu:', cfg.khoa || ''); if (k === null) return;
+  cfg = { url: u.trim(), khoa: k.trim() };
+  try { localStorage.setItem('cfgChup', JSON.stringify(cfg)); } catch (e) {}
+}
+function moAm() { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); }
+function keu(f, n, dai) {
+  if (!audio) return;
+  for (var i = 0; i < n; i++) {
+    var o = audio.createOscillator(), t = audio.currentTime + i * (dai + 0.07);
+    o.type = 'square'; o.frequency.value = f; o.connect(audio.destination); o.start(t); o.stop(t + dai);
+  }
+}
+function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+function dem() { if (db) kho('readonly').count().onsuccess = function (e) { $('cho').textContent = 'Đang chờ gửi: ' + e.target.result + ' ảnh'; }; }
+
+function chup(code, tay) {
+  var v = document.querySelector('#cam video');
+  if (!v || !v.videoWidth || !db) { bao('Camera chưa sẵn sàng', 'trung'); return false; }
+  var cv = document.createElement('canvas');
+  cv.width = v.videoWidth; cv.height = v.videoHeight;
+  cv.getContext('2d').drawImage(v, 0, 0);
+  var now = Date.now();
+  var tx = db.transaction('q', 'readwrite');
+  tx.objectStore('q').put({ id: now + '-' + code, ts: now, code: code, tay: tay, anh: cv.toDataURL('image/jpeg', 0.85).split(',')[1] });
+  tx.oncomplete = function () { dem(); gui(); };
+  keu(2400, 1, 0.2);
+  if (navigator.vibrate) navigator.vibrate(120);
+  bao('📸 Đã chụp ' + (code || '(chờ Gemini đọc)'), 'ok');
+  return true;
+}
+
+function goi(body) {
+  body.khoa = cfg.khoa;
+  return fetch(cfg.url, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); });
+}
+
+function gui() {
+  if (dang || !db || !cfg.url) return;
+  kho('readonly').openCursor().onsuccess = function (e) {
+    var c = e.target.result;
+    if (!c || dang) return;
+    var it = c.value; dang = true;
+    goi(it).then(function (r) {
+      dang = false;
+      if (r.loi) { bao(r.loi + ' (ảnh vẫn giữ)', 'lon'); return; }
+      kho('readwrite').delete(it.id).onsuccess = function () { dem(); gui(); };
+      if (r.kq === 'trung') { keu(700, 2, 0.35); bao('ĐƠN TRÙNG, không lưu: ' + r.code, 'trung'); }
+    }).catch(function (er) { dang = false; bao('Chưa gửi được: ' + er.message, 'lon'); });
+  };
+}
+
+function thay(c) {
+  c = c.trim().toUpperCase();
+  if (/^HTTP/.test(c)) return;
+  if (!MAU.test(c)) { bao('Mã lạ: ' + c.slice(0, 40) + '. Dùng Chụp tay nếu đúng là mã đơn', 'lon'); return; }
+  var now = Date.now(), moi = now - (luc[c] || 0) > 3000;
+  luc[c] = now;
+  if (!moi) return;
+  if (da[c]) { keu(700, 2, 0.35); bao('Đã chụp rồi: ' + c, 'trung'); return; }
+  // chờ nửa giây cho tay đứng yên rồi mới chụp
+  da[c] = true; bao('Giữ yên...', 'lon');
+  setTimeout(function () { if (!chup(c, false)) delete da[c]; }, 500);
+}
+
+$('bCam').onclick = function () {
+  moAm(); if (!cfg.url) caiDat();
+  $('bCam').disabled = true;
+  var F = Html5QrcodeSupportedFormats;
+  new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.QR_CODE], experimentalFeatures: { useBarCodeDetectorIfSupported: true } })
+    .start({ facingMode: 'environment' }, {
+      fps: 20,
+      videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
+    }, thay)
+    .catch(function (e) { $('bCam').disabled = false; bao('Không mở được camera: ' + e, 'trung'); });
+};
+$('tayNut').onclick = function () {
+  moAm();
+  var c = $('ma').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (c && c.length < 8) { bao('Mã quá ngắn', 'trung'); return; }
+  if (chup(c, true)) $('ma').value = '';
+};
+$('bXong').onclick = function () {
+  bao('Đang cập nhật bảng...');
+  goi({ viec: 'xong' }).then(function (r) { bao(r.loi || r.msg, r.loi ? 'trung' : 'ok'); })
+    .catch(function (e) { bao('Lỗi: ' + e.message, 'trung'); });
+};
+$('bCai').onclick = caiDat;
+setInterval(function () { gui(); dem(); }, 5000);
+</script>
+</body>
+</html>
