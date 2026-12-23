@@ -11,7 +11,12 @@ button{font-size:16px;padding:12px;margin-top:6px}
 .hang{display:flex;gap:6px;flex-wrap:wrap}.hang button{flex:1}
 #cam{position:relative;height:58vh;background:#000;overflow:hidden;margin-top:6px}
 #cam video{width:100%;height:100%;object-fit:contain}
-#khung{position:absolute;box-sizing:border-box;inset:0;border:4px solid #fff}
+#khung{position:absolute;box-sizing:border-box;inset:0;border:5px solid #2979ff;pointer-events:none}
+#canh{position:absolute;inset:12% 10%;border:3px dashed #ff9100;box-shadow:0 0 0 1px #000}
+#tam{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-26px 0 0 -26px;border:2px solid #ff1744;border-radius:50%;box-shadow:0 0 0 1px #fff}
+#tam:before,#tam:after{content:'';position:absolute;background:#ff1744;box-shadow:0 0 0 1px #fff}
+#tam:before{left:23px;top:-14px;width:2px;height:76px}
+#tam:after{top:23px;left:-14px;height:2px;width:76px}
 #khung.cho{border-color:#ffd600;border-width:8px}
 #khung.xanh{border-color:#00e676;border-width:10px;background:rgba(0,230,118,.45);animation:nhay .2s 3}
 #khung.do{border-color:#ff1744;border-width:10px;background:rgba(255,23,68,.5);animation:nhay .25s 5}
@@ -23,7 +28,7 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 </head>
 <body>
 <div class="hang"><button id="bCam">Bật camera</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
-<div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
+<div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"><div id="canh"></div><div id="tam"></div></div></div>
 <div id="zoom" class="hang" hidden></div>
 <div id="msg">Bấm Bật camera</div>
 <div id="dem"></div><small id="tocDo"></small>
@@ -187,6 +192,7 @@ function chinhCam() {
   var bang = zc && zoom >= zc.min && zoom <= zc.max; // camera tự zoom được
   zoomSo = bang ? 1 : Math.max(1, zoom);
   $('v').style.transform = 'scale(' + zoomSo + ')';
+  canhKhung();
   if (zc) rb.zoom = bang ? zoom : Math.max(1, zc.min);
   if (netKhoa) rb.focusDistance = netKhoa;
   var t = c.exposureTime;
@@ -220,6 +226,15 @@ function veNutCam() {
     if ((chongNhoe && b.textContent === 'Chống nhòe') || (netKhoa && b.textContent === 'Khóa nét')) b.className = 'chon';
   });
 }
+function canhKhung() {
+  var o = $('cam'), v = $('v'), cw = o.clientWidth, ch = o.clientHeight;
+  if (!v.videoWidth || !cw) return;
+  var k = Math.min(cw / v.videoWidth, ch / v.videoHeight) * zoomSo;
+  var w = Math.min(cw, v.videoWidth * k), h = Math.min(ch, v.videoHeight * k), st = $('khung').style;
+  st.left = (cw - w) / 2 + 'px'; st.top = (ch - h) / 2 + 'px'; st.width = w + 'px'; st.height = h + 'px';
+}
+$('v').addEventListener('resize', canhKhung);
+window.addEventListener('resize', canhKhung);
 function nut(bat) {
   $('cam').hidden = $('bTat').hidden = $('zoom').hidden = !bat;
   $('bCam').hidden = bat;
