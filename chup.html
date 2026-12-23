@@ -16,6 +16,8 @@ button,input{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin
 #tam,#tich{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:5}
 #tam{width:24px;height:24px}
 #tich{display:none;width:200px;height:200px;border-radius:50%;background:#00a843;color:#fff;font-size:140px;line-height:200px;text-align:center}
+.hai{display:flex;gap:8px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -25,6 +27,7 @@ button,input{font-size:18px;padding:12px;width:100%;box-sizing:border-box;margin
   <svg id="tam" viewBox="0 0 24 24" hidden><circle cx="12" cy="12" r="8" fill="#f00" stroke="#fff" stroke-width="3"/></svg>
   <div id="tich">✔</div>
 </div>
+<div class="hai" id="nutCam" hidden><button id="bDung">⏸ Tạm dừng</button><button id="bTat">⏹ Tắt camera</button></div>
 <div id="msg">Bấm Bật camera</div>
 <div id="cho"></div>
 <input id="ma" placeholder="Mã gõ tay (để trống: Gemini đọc)" autocapitalize="characters">
@@ -36,6 +39,7 @@ var $ = function (i) { return document.getElementById(i); };
 var cfg = {}; try { cfg = JSON.parse(localStorage.getItem('cfgChup')) || {}; } catch (e) {}
 var MAU = /^(SPXVN[A-Z0-9]{8,}|8\d{11}|[A-Z]{2}\d{9}VN|VTPVN\d+|NLVN[A-Z0-9]+|VNGH\d+|G[A-Z0-9]{7})$/;
 var da = {}, luc = {}, dang = false, audio, db;
+var may, dung = false;
 
 // Kho chờ gửi: ảnh được giữ trong máy cho tới khi Google nhận xong
 var mo = indexedDB.open('chup', 1);
@@ -85,6 +89,7 @@ function taiDs() {
 }
 
 function chup(code, tay) {
+  if (dung) { bao('Đang tạm dừng, bấm Quét tiếp', 'lon'); return false; }
   var v = document.querySelector('#cam video');
   if (!v || !v.videoWidth || !db) { bao('Camera chưa sẵn sàng', 'trung'); return false; }
   var cv = document.createElement('canvas');
@@ -137,13 +142,30 @@ $('bCam').onclick = function () {
   moAm(); if (!cfg.url) caiDat();
   $('bCam').disabled = true;
   var F = Html5QrcodeSupportedFormats;
-  new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.QR_CODE], experimentalFeatures: { useBarCodeDetectorIfSupported: true } })
-    .start({ facingMode: 'environment' }, {
+  may = new Html5Qrcode('cam', { formatsToSupport: [F.CODE_128, F.QR_CODE], experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+  may.start({ facingMode: 'environment' }, {
       fps: 20,
       videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, advanced: [{ focusMode: 'continuous' }] }
     }, thay)
-    .then(function () { $('tam').removeAttribute('hidden'); })
+    .then(function () { $('tam').removeAttribute('hidden'); $('nutCam').hidden = false; })
     .catch(function (e) { $('bCam').disabled = false; bao('Không mở được camera: ' + e, 'trung'); });
+};
+function datDung(d) {
+  dung = d;
+  $('bDung').textContent = d ? '▶ Quét tiếp' : '⏸ Tạm dừng';
+}
+$('bDung').onclick = function () {
+  if (dung) { may.resume(); datDung(false); bao('Đưa mã vào khung'); }
+  else { may.pause(true); datDung(true); bao('Đang tạm dừng, bấm Quét tiếp', 'lon'); }
+};
+$('bTat').onclick = function () {
+  var b = this; b.disabled = true;
+  may.stop().then(function () {
+    may.clear(); datDung(false);
+    $('tam').setAttribute('hidden', ''); $('nutCam').hidden = true; $('bCam').disabled = false;
+    bao('Đã tắt camera');
+  }).catch(function (e) { bao('Chưa tắt được camera: ' + e, 'trung'); })
+    .then(function () { b.disabled = false; });
 };
 $('tayNut').onclick = function () {
   moAm();
