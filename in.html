@@ -71,9 +71,9 @@ function nhan(c) {
   var now = Date.now(), moi = now - (thay[c] || 0) > 2500;
   thay[c] = now;
   if (!moi) return;
-  if (nay[c]) { keu(400, 3); bao('✔ Đã quét rồi: ' + c, 'trung'); return; }
+  if (nay[c]) { keu(400, 3); bao('✔ Đã quét rồi: ' + c, 'trung'); hang.push({ code: c, san: san, ts: now }); luu('hangIn', hang); gui(); return; }
   nay[c] = true; tong++;
-  hang.push({ code: c, san: san, ts: now }); luu('hangIn', hang);
+  hang.push({ code: c, san: san, ts: now, cu: cu[c] || '' }); luu('hangIn', hang);
   if (navigator.vibrate) navigator.vibrate(40);
   if (cu[c]) { keu(900, 2); bao('TRÙNG tab ' + cu[c] + ' (vẫn ghi): ' + c, 'cu'); }
   else { keu(2400, 1); bao(c, 'ok'); }
