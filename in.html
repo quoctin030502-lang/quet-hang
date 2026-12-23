@@ -30,9 +30,8 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 <div class="hang"><button id="bCam">Bật camera</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
 <div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"><div id="canh"></div><div id="tam"></div></div></div>
 <div id="zoom" class="hang" hidden></div>
-<div id="oNet" hidden>Kéo đến khi QR rõ nhất<input id="keoNet" type="range" style="width:100%;height:36px"></div>
 <div id="msg">Bấm Bật camera</div>
-<div id="dem"></div><small id="tocDo"></small>
+<div id="dem" style="font-size:22px;font-weight:700;margin-top:4px"></div><small id="tocDo"></small>
 <div id="san" class="hang"></div>
 <div class="hang"><button id="bTai">🔄 Tải lại mã</button><button id="bCai">Cài đặt</button></div>
 <script>
@@ -41,7 +40,7 @@ function doc(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } ca
 function luu(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 var cfg = doc('cfgIn', {}), hang = doc('hangIn', []), san = '', dang = false;
 var nay = {}, cu = {}, thay = {}, tong = 0, audio, track, dung = false, phien = 0;
-var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = false, netKhoa = null, soDoc = 0, may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
+var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = doc('nhoeIn', false), soDoc = 0, may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
 var maCuoi = '', lucAn = 0, lucLa = 0, henNhay;
 hang.forEach(function (x) { nay[x.code] = true; });
 
@@ -144,20 +143,63 @@ function gui() {
 }
 
 /* ---------- Đọc QR: chụp liên tục vào bộ nhớ, đọc dần để không sót khi tem lướt nhanh ---------- */
-var boDoc;
+var boDoc, URL_DOC = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js';
+// Máy không có bộ đọc sẵn (vd iPhone): chạy bộ đọc ở luồng riêng để camera không giật
+function luongDoc() {
+  var ma = "importScripts('" + URL_DOC + "');var d=new BarcodeDetectionAPI.BarcodeDetector({formats:['qr_code']});" +
+    "onmessage=function(e){var id=e.data.id,a=e.data.anh;d.detect(a).then(function(ds){postMessage({id:id,ds:ds.map(function(x){return{rawValue:x.rawValue}})})})" +
+    ".catch(function(){postMessage({id:id,loi:1})}).then(function(){a.close()})};";
+  var w = new Worker(URL.createObjectURL(new Blob([ma], { type: 'text/javascript' }))), cho = {}, so = 0;
+  function xong(id, m) {
+    var c = cho[id]; if (!c) return;
+    delete cho[id]; clearTimeout(c.hen);
+    if (m.loi) c.loi(); else c.ok(m.ds);
+  }
+  w.onmessage = function (e) { xong(e.data.id, e.data); };
+  w.onerror = function () { Object.keys(cho).forEach(function (id) { xong(id, { loi: 1 }); }); };
+  return {
+    detect: function (anh, han) {
+      return new Promise(function (ok, loi) {
+        var id = ++so;
+        cho[id] = { ok: ok, loi: loi, hen: setTimeout(function () { xong(id, { loi: 1 }); }, han || 3000) };
+        w.postMessage({ id: id, anh: anh }, [anh]);
+      });
+    },
+    dong: function () { w.terminate(); }
+  };
+}
+function taiBoDoc() {
+  return new Promise(function (ok, loi) {
+    var s = document.createElement('script');
+    s.src = URL_DOC;
+    s.onload = function () { ok(new BarcodeDetectionAPI.BarcodeDetector({ formats: ['qr_code'] })); };
+    s.onerror = function () { loi('không tải được bộ đọc mã, kiểm tra mạng'); };
+    document.head.appendChild(s);
+  });
+}
+function haiLuong() {
+  var ds = [], luot = 0;
+  return Promise.resolve().then(function () {
+    ds = [luongDoc(), luongDoc()];
+    return Promise.all(ds.map(function (l) { // đọc thử một ảnh trắng để chắc là chạy được
+      var o = document.createElement('canvas'); o.width = o.height = 32; o.getContext('2d').fillRect(0, 0, 32, 32);
+      return createImageBitmap(o).then(function (a) { return l.detect(a, 15000); });
+    }));
+  }).then(function () {
+    return { toiDa: 2, detect: function (anh) { return ds[luot++ % 2].detect(anh); } };
+  }).catch(function () {
+    ds.forEach(function (l) { l.dong(); });
+    return taiBoDoc().then(function (d) { return { toiDa: 1, detect: function (anh) { return d.detect(anh); } }; });
+  });
+}
 function taoMay() {
   if (boDoc) return boDoc;
   var coSan = window.BarcodeDetector ? BarcodeDetector.getSupportedFormats() : Promise.resolve([]);
   boDoc = coSan.then(function (ds) {
-    if (ds.indexOf('qr_code') >= 0) return window.BarcodeDetector;
-    return new Promise(function (ok, loi) {
-      var s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js';
-      s.onload = function () { ok(BarcodeDetectionAPI.BarcodeDetector); };
-      s.onerror = function () { loi('không tải được bộ đọc mã, kiểm tra mạng'); };
-      document.head.appendChild(s);
-    });
-  }).then(function (B) { return new B({ formats: ['qr_code'] }); });
+    if (ds.indexOf('qr_code') < 0) return haiLuong();
+    var d = new BarcodeDetector({ formats: ['qr_code'] });
+    return { toiDa: 3, detect: function (anh) { return d.detect(anh); } };
+  });
   boDoc.catch(function () { boDoc = null; });
   return boDoc;
 }
@@ -169,7 +211,7 @@ function chup(lan) {
     else setTimeout(function () { chup(lan); }, 30);
   };
   if (!W) return setTimeout(function () { chup(lan); }, 30);
-  if (khungCho.length >= 12) return tiep(); // bộ nhớ đang đầy
+  if (khungCho.length >= 6) return tiep(); // đang đọc chưa kịp thì khỏi chụp thêm, đỡ nặng máy
   var sw = W / zoomSo, sh = H / zoomSo, luc = Date.now();
   createImageBitmap(v, (W - sw) / 2, (H - sh) / 2, sw, sh).then(function (anh) {
     khungCho.push({ anh: anh, luc: luc });
@@ -178,7 +220,7 @@ function chup(lan) {
   tiep();
 }
 function docKhung() {
-  if (dangDoc >= 3 || !khungCho.length) return;
+  if (dangDoc >= may.toiDa || !khungCho.length) return;
   var k = khungCho.shift(); dangDoc++;
   may.detect(k.anh).then(function (ds) {
     ds.forEach(function (x) { nhan(x.rawValue, k.luc); });
@@ -194,47 +236,35 @@ function chinhCam() {
   zoomSo = bang ? 1 : Math.max(1, zoom);
   $('v').style.transform = 'scale(' + zoomSo + ')';
   canhKhung();
-  rb.push(netKhoa === null ? { focusMode: 'continuous' } : { focusMode: 'manual', focusDistance: netKhoa });
+  rb.push({ focusMode: 'continuous' });
   if (zc) rb.push({ zoom: bang ? zoom : Math.max(1, zc.min) });
   var t = c.exposureTime;
   if (t) {
     if (!chongNhoe) rb.push({ exposureMode: 'continuous' });
     else {
-      rb.push({ exposureMode: 'manual', exposureTime: Math.min(t.max, Math.max(t.min, 40)) }); // 40 = 4 phần nghìn giây
-      if (c.iso) rb.push({ iso: Math.min(c.iso.max, 800) });
+      rb.push({ exposureMode: 'manual', exposureTime: Math.min(t.max, Math.max(t.min, 20)) }); // 20 = 2 phần nghìn giây
+      if (c.iso) rb.push({ iso: Math.min(c.iso.max, 1600) });
     }
   }
-  track.applyConstraints({ advanced: rb }).catch(function (e) { bao('Camera không nhận chỉnh này: ' + e.message, 'cu'); });
+  track.applyConstraints({ advanced: rb }).catch(function () {});
   veNutCam();
 }
-// Khóa nét bằng tay: kéo thanh đến khi nhìn rõ
-function batNet() {
-  var f = khaNang().focusDistance, k = $('keoNet');
-  if (netKhoa !== null) { netKhoa = null; $('oNet').hidden = true; return; }
-  k.min = f.min; k.max = f.max; k.step = f.step || (f.max - f.min) / 100;
-  var hienTai = track.getSettings().focusDistance;
-  k.value = hienTai > 0 ? hienTai : Math.min(f.max, Math.max(f.min, 0.2));
-  netKhoa = +k.value; $('oNet').hidden = false;
-}
-$('keoNet').oninput = function () { netKhoa = +this.value; chinhCam(); };
 function veNutCam() {
   var c = khaNang(), ds = [[1, '1x'], [1.5, '1.5x'], [2, '2x']];
   if (c.zoom && c.zoom.min < 1) ds.unshift([Math.max(0.6, c.zoom.min), Math.max(0.6, c.zoom.min).toFixed(1) + 'x']);
   if (dsCam.length > 1) ds.push(['cam', '🔁 Đổi cam']);
   if (c.exposureTime) ds.push(['nhoe', 'Chống nhòe']);
-  if (c.focusDistance && (c.focusMode || []).indexOf('manual') >= 0) ds.push(['net', 'Khóa nét']);
   veNut('zoom', ds, zoom, function (x) {
     if (x === 'cam') {
       var i = dsCam.indexOf(track.getSettings().deviceId);
       idCam = dsCam[(i + 1) % dsCam.length]; luu('camIn', idCam); zoom = 1; luu('zoomQR', 1);
       tatCam(); return moCam();
     }
-    if (x === 'net') batNet();
-    else if (x === 'nhoe') chongNhoe = !chongNhoe; else { zoom = x; luu('zoomQR', x); }
+    if (x === 'nhoe') { chongNhoe = !chongNhoe; luu('nhoeIn', chongNhoe); } else { zoom = x; luu('zoomQR', x); }
     chinhCam();
   });
   [].forEach.call($('zoom').children, function (b) {
-    if ((chongNhoe && b.textContent === 'Chống nhòe') || (netKhoa !== null && b.textContent === 'Khóa nét')) b.className = 'chon';
+    if ((chongNhoe && b.textContent === 'Chống nhòe')) b.className = 'chon';
   });
 }
 function canhKhung() {
@@ -271,7 +301,7 @@ function moCam() {
   }).catch(function (e) { bao('Không mở được camera: ' + e, 'trung'); });
 }
 function tatCam() {
-  netKhoa = null; $('oNet').hidden = true; $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
+  $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
 }
 $('bCam').onclick = function () {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
