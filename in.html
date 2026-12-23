@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quét in đơn</title>
+<style>
+body{margin:0;padding:8px;font-family:system-ui,sans-serif;background:#fff;color:#000}
+[hidden]{display:none!important}
+button{font-size:16px;padding:12px;margin-top:6px}
+.hang{display:flex;gap:6px;flex-wrap:wrap}.hang button{flex:1}
+#cam{position:relative;height:48vh;background:#000;overflow:hidden;margin-top:6px}
+#cam video{width:100%;height:100%;object-fit:cover}
+#khung{position:absolute;left:2%;right:2%;top:25%;height:50%;border:3px solid #0f0}
+#san button.chon{background:#1565c0;color:#fff;font-weight:700}
+#msg{margin-top:8px;padding:12px;font-size:21px;font-weight:700;background:#eee;word-break:break-all}
+#msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.cu{background:#ffe38a}
+</style>
+</head>
+<body>
+<div class="hang"><button id="bCam">Bật camera</button><button id="bDung" hidden>⏸ Tạm dừng</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
+<div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
+<div id="msg">Bấm Bật camera</div>
+<div id="dem"></div>
+<div id="san" class="hang"></div>
+<div class="hang"><button id="bTai">🔄 Tải lại mã</button><button id="bCai">Cài đặt</button></div>
+<script>
+var $ = function (i) { return document.getElementById(i); };
+function doc(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
+function luu(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+var cfg = doc('cfgIn', {}), hang = doc('hangIn', []), san = '', dang = false;
+var nay = {}, cu = {}, thay = {}, tong = 0, audio, track, may, dung = false, phien = 0;
+hang.forEach(function (x) { nay[x.code] = true; });
+
+function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
+function dem() { $('dem').textContent = 'Đã quét ' + tong + (hang.length ? ' · chờ ghi ' + hang.length : ''); }
+function keu(f, n) {
+  if (!audio) return;
+  for (var i = 0; i < n; i++) {
+    var o = audio.createOscillator(), t = audio.currentTime + i * 0.13;
+    o.type = 'square'; o.frequency.value = f; o.connect(audio.destination); o.start(t); o.stop(t + 0.08);
+  }
+}
+function goi(b) {
+  b.khoa = cfg.khoa;
+  return fetch(cfg.url, { method: 'POST', body: JSON.stringify(b) }).then(function (r) { return r.json(); });
+}
+function veSan(cot) {
+  $('san').innerHTML = '';
+  [''].concat(cot.filter(function (c) { return c !== 'SPX' && c.indexOf('VNPOST') !== 0 && c !== 'CHƯA RÕ'; })).forEach(function (c) {
+    var b = document.createElement('button');
+    b.textContent = c || 'Tự động'; b.className = c === san ? 'chon' : '';
+    b.onclick = function () { san = c; veSan(cot); bao(c ? 'Đang quét vào ' + c : 'Tự chia theo luật', 'ok'); };
+    $('san').appendChild(b);
+  });
+}
+function tai() {
+  if (!cfg.url) return;
+  bao('Đang tải mã cũ...');
+  goi({ viec: 'ds' }).then(function (r) {
+    if (r.loi) return bao(r.loi, 'trung');
+    r.nay.forEach(function (c) { nay[c] = true; });
+    cu = r.cu; veSan(r.cot);
+    bao('Sẵn sàng · tab ' + r.tab + ' có ' + r.nay.length + ' mã', 'ok');
+  }).catch(function (e) { bao('Chưa tải được mã: ' + e.message, 'trung'); });
+}
+function nhan(c) {
+  c = c.trim().toUpperCase();
+  // bỏ link, chữ lạ và mã đơn hàng TikTok (18 số)
+  if (!/^(?=.*\d)[A-Z0-9]{8,30}$/.test(c) || /^5[78]\d{16}$/.test(c)) return;
+  var now = Date.now(), moi = now - (thay[c] || 0) > 2500;
+  thay[c] = now;
+  if (!moi) return;
+  if (nay[c]) { keu(400, 3); bao('✔ Đã quét rồi: ' + c, 'trung'); return; }
+  nay[c] = true; tong++;
+  hang.push({ code: c, san: san, ts: now }); luu('hangIn', hang);
+  if (navigator.vibrate) navigator.vibrate(40);
+  if (cu[c]) { keu(900, 2); bao('TRÙNG tab ' + cu[c] + ' (vẫn ghi): ' + c, 'cu'); }
+  else { keu(2400, 1); bao(c, 'ok'); }
+  dem(); gui();
+}
+function gui() {
+  if (dang || !hang.length || !cfg.url) return;
+  dang = true;
+  var lo = hang.slice(0, 40);
+  goi({ viec: 'ghi', ds: lo }).then(function (r) {
+    dang = false;
+    if (r.loi) return bao(r.loi + ' (mã vẫn giữ)', 'trung');
+    hang.splice(0, lo.length); luu('hangIn', hang); dem();
+    var x = r.kq[r.kq.length - 1];
+    if (x && !cu[x.code] && $('msg').textContent === x.code) bao(x.code + ' → ' + x.loai, 'ok');
+    gui();
+  }).catch(function (e) { dang = false; bao('Chưa gửi được (mã không mất): ' + e.message, 'cu'); });
+}
+function taoMay() {
+  var can = ['code_128', 'qr_code'];
+  var coSan = window.BarcodeDetector ? BarcodeDetector.getSupportedFormats() : Promise.resolve([]);
+  return coSan.then(function (ds) {
+    if (can.every(function (f) { return ds.indexOf(f) >= 0; })) return window.BarcodeDetector;
+    return new Promise(function (ok, loi) {
+      var s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js';
+      s.onload = function () { ok(BarcodeDetectionAPI.BarcodeDetector); };
+      s.onerror = function () { loi('không tải được bộ đọc mã'); };
+      document.head.appendChild(s);
+    });
+  }).then(function (B) { may = new B({ formats: can }); });
+}
+var cv = document.createElement('canvas'), ve = cv.getContext('2d', { willReadFrequently: true });
+function quet(lan) {
+  if (lan !== phien) return;
+  var v = $('v'), W = v.videoWidth, H = v.videoHeight, cw = v.clientWidth, ch = v.clientHeight;
+  var sau = function () { setTimeout(function () { quet(lan); }, 10); };
+  if (dung || !W || !cw) return sau();
+  var k = Math.max(cw / W, ch / H), sw = cw * 0.96 / k, sh = ch * 0.5 / k, nho = Math.min(1, 1280 / sw);
+  cv.width = Math.round(sw * nho); cv.height = Math.round(sh * nho);
+  ve.drawImage(v, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+  may.detect(cv).then(function (ds) {
+    if (dung || lan !== phien) return;
+    var vach = ds.filter(function (x) { return x.format === 'code_128'; });
+    if (vach.length) vach.forEach(function (x) { nhan(x.rawValue); });
+  }).catch(function () {}).then(sau);
+}
+function nut(bat) {
+  $('cam').hidden = $('bDung').hidden = $('bTat').hidden = !bat;
+  $('bCam').hidden = bat;
+}
+function datDung(d) { dung = d; $('bDung').textContent = d ? '▶ Quét tiếp' : '⏸ Tạm dừng'; }
+$('bCam').onclick = function () {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
+  if (!cfg.url) return caiDat();
+  taoMay().then(function () {
+    return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } } });
+  }).then(function (s) {
+    track = s.getVideoTracks()[0]; $('v').srcObject = s; nut(true); datDung(false);
+    track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(function () {});
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {});
+    return $('v').play().then(function () { quet(++phien); });
+  }).catch(function (e) { bao('Không mở được camera: ' + e, 'trung'); });
+};
+$('bDung').onclick = function () { datDung(!dung); if (dung) $('v').pause(); else $('v').play(); };
+$('bTat').onclick = function () {
+  phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
+};
+function caiDat() {
+  var u = prompt('Link web app (đuôi /exec):', cfg.url || ''); if (u === null) return;
+  var k = prompt('Mật khẩu:', cfg.khoa || ''); if (k === null) return;
+  cfg = { url: u.trim(), khoa: k.trim() }; luu('cfgIn', cfg); tai();
+}
+$('bCai').onclick = caiDat;
+$('bTai').onclick = tai;
+setInterval(gui, 3000);
+dem(); tai();
+</script>
+</body>
+</html>
