@@ -12,11 +12,6 @@ button{font-size:16px;padding:12px;margin-top:6px}
 #cam{position:relative;height:58vh;background:#000;overflow:hidden;margin-top:6px}
 #cam video{width:100%;height:100%;object-fit:contain}
 #khung{position:absolute;box-sizing:border-box;inset:0;border:5px solid #2979ff;pointer-events:none}
-#canh{position:absolute;inset:12% 10%;border:3px dashed #ff9100;box-shadow:0 0 0 1px #000}
-#tam{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-26px 0 0 -26px;border:2px solid #ff1744;border-radius:50%;box-shadow:0 0 0 1px #fff}
-#tam:before,#tam:after{content:'';position:absolute;background:#ff1744;box-shadow:0 0 0 1px #fff}
-#tam:before{left:23px;top:-14px;width:2px;height:76px}
-#tam:after{top:23px;left:-14px;height:2px;width:76px}
 #khung.cho{border-color:#ffd600;border-width:8px}
 #khung.xanh{border-color:#00e676;border-width:10px;background:rgba(0,230,118,.45);animation:nhay .2s 3}
 #khung.do{border-color:#ff1744;border-width:10px;background:rgba(255,23,68,.5);animation:nhay .25s 5}
@@ -27,10 +22,12 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 10</div>
-<div class="hang"><button id="bCam">Bật camera</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
-<div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"><div id="canh"></div><div id="tam"></div></div></div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 11</div>
+<div class="hang"><button id="bCam">Bật camera</button><button id="bDung" hidden>⏸ Tạm dừng</button><button id="bDen" hidden>🔦 Đèn</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
+<div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
 <div id="zoom" class="hang" hidden></div>
+<div class="hang"><button id="bAnh">📷 Chụp ảnh đọc QR</button><button id="bLo">Lô mới</button></div>
+<input id="anh" type="file" accept="image/*" capture="environment" hidden>
 <div id="msg">Bấm Bật camera</div>
 <div id="dem" style="font-size:22px;font-weight:700;margin-top:4px"></div><small id="tocDo"></small>
 <div id="san" class="hang"></div>
@@ -41,12 +38,12 @@ function doc(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } ca
 function luu(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 var cfg = doc('cfgIn', {}), hang = doc('hangIn', []), san = '', dang = false;
 var nay = {}, cu = {}, thay = {}, tong = 0, audio, track, dung = false, phien = 0;
-var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = doc('nhoeIn', false), soDoc = 0, may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
+var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = doc('nhoeIn', false), soDoc = 0, dung = false, den = false, lo = doc('loIn', 0), may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
 var maCuoi = '', lucAn = 0, lucLa = 0, henNhay;
 hang.forEach(function (x) { nay[x.code] = true; });
 
 function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
-function dem() { $('dem').textContent = 'Đã quét ' + tong + (hang.length ? ' · chờ ghi ' + hang.length : ''); veKhung(); }
+function dem() { $('dem').textContent = 'Lô này: ' + lo + ' · Đã quét ' + tong + (hang.length ? ' · chờ ghi ' + hang.length : ''); veKhung(); }
 // Khung: vàng = còn mã chưa ghi xong, trắng = đã ghi hết
 function veKhung() { if (!henNhay) $('khung').className = hang.length ? 'cho' : ''; }
 function nhay(mau) {
@@ -109,7 +106,7 @@ function nhan(tho, now) { // now = lúc chụp khung hình
   if (!moi) return;
   maCuoi = c;
   var trungNay = !!nay[c];
-  nay[c] = true; if (!trungNay) tong++;
+  nay[c] = true; if (!trungNay) { tong++; lo++; luu('loIn', lo); }
   hang.push({ code: c, san: san, ts: now, cu: cu[c] || '', dup: trungNay });
   var daLuu = luu('hangIn', hang);
   if (trungNay) { nhay('do'); keu(400, 3); bao('✔ Đã quét rồi: ' + c, 'trung'); }
@@ -212,7 +209,7 @@ function chup(lan) {
     else setTimeout(function () { chup(lan); }, 30);
   };
   if (!W) return setTimeout(function () { chup(lan); }, 30);
-  if (khungCho.length >= 6) return tiep(); // đang đọc chưa kịp thì khỏi chụp thêm, đỡ nặng máy
+  if (dung || khungCho.length >= 6) return tiep(); // đang đọc chưa kịp thì khỏi chụp thêm, đỡ nặng máy
   var sw = W / zoomSo, sh = H / zoomSo, luc = Date.now();
   createImageBitmap(v, (W - sw) / 2, (H - sh) / 2, sw, sh).then(function (anh) {
     khungCho.push({ anh: anh, luc: luc });
@@ -247,6 +244,8 @@ function chinhCam() {
       if (c.iso) rb.push({ iso: Math.min(c.iso.max, 1600) });
     }
   }
+  if (c.torch) rb.push({ torch: den });
+  $('bDen').hidden = !c.torch; $('bDen').className = den ? 'chon' : '';
   track.applyConstraints({ advanced: rb }).catch(function () {});
   veNutCam();
 }
@@ -278,7 +277,8 @@ function canhKhung() {
 $('v').addEventListener('resize', canhKhung);
 window.addEventListener('resize', canhKhung);
 function nut(bat) {
-  $('cam').hidden = $('bTat').hidden = $('zoom').hidden = !bat;
+  $('cam').hidden = $('bTat').hidden = $('bDung').hidden = $('zoom').hidden = !bat;
+  if (!bat) $('bDen').hidden = true;
   $('bCam').hidden = bat;
 }
 function moCam() {
@@ -301,8 +301,9 @@ function moCam() {
     return $('v').play().then(function () { chinhCam(); chup(++phien); });
   }).catch(function (e) { bao('Không mở được camera: ' + e, 'trung'); });
 }
+function datDung(d) { dung = d; $('bDung').textContent = d ? '▶ Quét tiếp' : '⏸ Tạm dừng'; }
 function tatCam() {
-  $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
+  den = false; datDung(false); $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
 }
 $('bCam').onclick = function () {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
@@ -310,6 +311,42 @@ $('bCam').onclick = function () {
   moCam();
 };
 $('bTat').onclick = tatCam;
+$('bDung').onclick = function () { datDung(!dung); if (dung) $('v').pause(); else $('v').play(); };
+$('bDen').onclick = function () { den = !den; chinhCam(); };
+$('bLo').onclick = function () {
+  if (lo && !confirm('Đếm lại từ 0 cho lô mới? (mã đã quét không bị xóa)')) return;
+  lo = 0; luu('loIn', lo); dem();
+};
+// Chụp một tấm bằng camera của máy (nét hơn video), đọc mọi QR có trong ảnh
+$('bAnh').onclick = function () {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
+  if (!cfg.url) return caiDat();
+  $('anh').value = ''; $('anh').click();
+};
+$('anh').onchange = function () {
+  var f = this.files[0]; if (!f) return;
+  bao('Đang đọc ảnh...');
+  var thayMa = {};
+  Promise.all([taoMay(), createImageBitmap(f)]).then(function (x) {
+    var m = x[0], a = x[1], W = a.width, H = a.height;
+    // đọc cả tấm, rồi cắt từng phần chồng lên nhau để bắt QR nhỏ
+    var vung = [[0, 0, W, H]];
+    for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) vung.push([i * W / 4, j * H / 4, W / 2, H / 2]);
+    return vung.reduce(function (truoc, v) {
+      return truoc.then(function () { return createImageBitmap(a, v[0] | 0, v[1] | 0, v[2] | 0, v[3] | 0); })
+        .then(function (b) { return m.detect(b).catch(function () { return []; }); })
+        .then(function (ds) { ds.forEach(function (q) { thayMa[q.rawValue.trim().toUpperCase()] = q.rawValue; }); });
+    }, Promise.resolve()).then(function () { a.close(); });
+  }).then(function () {
+    var tatCa = Object.keys(thayMa), truoc = tong, daCo = tatCa.filter(function (c) { return nay[c]; }).length;
+    // mã đã quét rồi thì bỏ qua, không ghi vào cột TRÙNG ĐƠN
+    tatCa.forEach(function (c) { if (!nay[c]) nhan(thayMa[c], Date.now()); });
+    var moi = tong - truoc, la = tatCa.length - daCo - moi;
+    maCuoi = ''; // giữ dòng tổng kết, không để báo "Đã ghi" đè lên
+    if (!tatCa.length) { nhay('do'); keu(400, 3); return bao('Ảnh không đọc được QR nào, chụp gần và rõ hơn', 'trung'); }
+    bao('Ảnh có ' + tatCa.length + ' QR: thêm mới ' + moi + ', đã quét rồi ' + daCo + (la ? ', không phải mã vận đơn ' + la : ''), la ? 'cu' : 'ok');
+  }).catch(function (e) { bao('Không đọc được ảnh: ' + e, 'trung'); });
+};
 function caiDat() {
   var u = prompt('Link web app (đuôi /exec):', cfg.url || ''); if (u === null) return;
   var k = prompt('Mật khẩu:', cfg.khoa || ''); if (k === null) return;
