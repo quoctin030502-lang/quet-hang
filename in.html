@@ -30,6 +30,7 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 <div class="hang"><button id="bCam">Bật camera</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
 <div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"><div id="canh"></div><div id="tam"></div></div></div>
 <div id="zoom" class="hang" hidden></div>
+<div id="oNet" hidden>Kéo đến khi QR rõ nhất<input id="keoNet" type="range" style="width:100%;height:36px"></div>
 <div id="msg">Bấm Bật camera</div>
 <div id="dem"></div><small id="tocDo"></small>
 <div id="san" class="hang"></div>
@@ -40,7 +41,7 @@ function doc(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } ca
 function luu(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 var cfg = doc('cfgIn', {}), hang = doc('hangIn', []), san = '', dang = false;
 var nay = {}, cu = {}, thay = {}, tong = 0, audio, track, dung = false, phien = 0;
-var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = false, netKhoa = 0, soDoc = 0, may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
+var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = false, netKhoa = null, soDoc = 0, may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
 var maCuoi = '', lucAn = 0, lucLa = 0, henNhay;
 hang.forEach(function (x) { nay[x.code] = true; });
 
@@ -188,24 +189,34 @@ function docKhung() {
 /* ---------- Camera, zoom ---------- */
 function khaNang() { return (track && track.getCapabilities && track.getCapabilities()) || {}; }
 function chinhCam() {
-  var c = khaNang(), rb = { focusMode: netKhoa ? 'manual' : 'continuous' }, zc = c.zoom;
+  var c = khaNang(), zc = c.zoom, rb = [];
   var bang = zc && zoom >= zc.min && zoom <= zc.max; // camera tự zoom được
   zoomSo = bang ? 1 : Math.max(1, zoom);
   $('v').style.transform = 'scale(' + zoomSo + ')';
   canhKhung();
-  if (zc) rb.zoom = bang ? zoom : Math.max(1, zc.min);
-  if (netKhoa) rb.focusDistance = netKhoa;
+  rb.push(netKhoa === null ? { focusMode: 'continuous' } : { focusMode: 'manual', focusDistance: netKhoa });
+  if (zc) rb.push({ zoom: bang ? zoom : Math.max(1, zc.min) });
   var t = c.exposureTime;
   if (t) {
-    rb.exposureMode = chongNhoe ? 'manual' : 'continuous';
-    if (chongNhoe) {
-      rb.exposureTime = Math.min(t.max, Math.max(t.min, 40)); // 40 = 4 phần nghìn giây
-      if (c.iso) rb.iso = Math.min(c.iso.max, 800);
+    if (!chongNhoe) rb.push({ exposureMode: 'continuous' });
+    else {
+      rb.push({ exposureMode: 'manual', exposureTime: Math.min(t.max, Math.max(t.min, 40)) }); // 40 = 4 phần nghìn giây
+      if (c.iso) rb.push({ iso: Math.min(c.iso.max, 800) });
     }
   }
-  track.applyConstraints({ advanced: [rb] }).catch(function () {});
+  track.applyConstraints({ advanced: rb }).catch(function (e) { bao('Camera không nhận chỉnh này: ' + e.message, 'cu'); });
   veNutCam();
 }
+// Khóa nét bằng tay: kéo thanh đến khi nhìn rõ
+function batNet() {
+  var f = khaNang().focusDistance, k = $('keoNet');
+  if (netKhoa !== null) { netKhoa = null; $('oNet').hidden = true; return; }
+  k.min = f.min; k.max = f.max; k.step = f.step || (f.max - f.min) / 100;
+  var hienTai = track.getSettings().focusDistance;
+  k.value = hienTai > 0 ? hienTai : Math.min(f.max, Math.max(f.min, 0.2));
+  netKhoa = +k.value; $('oNet').hidden = false;
+}
+$('keoNet').oninput = function () { netKhoa = +this.value; chinhCam(); };
 function veNutCam() {
   var c = khaNang(), ds = [[1, '1x'], [1.5, '1.5x'], [2, '2x']];
   if (c.zoom && c.zoom.min < 1) ds.unshift([Math.max(0.6, c.zoom.min), Math.max(0.6, c.zoom.min).toFixed(1) + 'x']);
@@ -218,12 +229,12 @@ function veNutCam() {
       idCam = dsCam[(i + 1) % dsCam.length]; luu('camIn', idCam); zoom = 1; luu('zoomQR', 1);
       tatCam(); return moCam();
     }
-    if (x === 'net') netKhoa = netKhoa ? 0 : track.getSettings().focusDistance || 0;
+    if (x === 'net') batNet();
     else if (x === 'nhoe') chongNhoe = !chongNhoe; else { zoom = x; luu('zoomQR', x); }
     chinhCam();
   });
   [].forEach.call($('zoom').children, function (b) {
-    if ((chongNhoe && b.textContent === 'Chống nhòe') || (netKhoa && b.textContent === 'Khóa nét')) b.className = 'chon';
+    if ((chongNhoe && b.textContent === 'Chống nhòe') || (netKhoa !== null && b.textContent === 'Khóa nét')) b.className = 'chon';
   });
 }
 function canhKhung() {
@@ -260,7 +271,7 @@ function moCam() {
   }).catch(function (e) { bao('Không mở được camera: ' + e, 'trung'); });
 }
 function tatCam() {
-  netKhoa = 0; $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
+  netKhoa = null; $('oNet').hidden = true; $('tocDo').textContent = ''; phien++; if (track) track.stop(); $('v').srcObject = null; nut(false);
 }
 $('bCam').onclick = function () {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume();
