@@ -24,7 +24,7 @@ label{display:block;margin-top:8px}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 1</div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 2</div>
 <div class="hai">
   <select id="col"><option value="0">Ghi vào cột A</option><option value="1">Ghi vào cột B</option></select>
   <button id="bCam">Bật camera</button>
@@ -210,7 +210,7 @@ function taoMay() {
 }
 
 /* ---------- Chọn mã ---------- */
-function hopLe(c) { return /^(?=.*\d)[A-Z0-9]{8,30}$/i.test(c.trim()); }
+function hopLe(c) { return /^((?=.*\d)[A-Z0-9]{8,30}|G[A-Z0-9]{7})$/i.test(c.trim()); } // G + 7 ký tự: mã GHN có thể toàn chữ
 function nhanMa(c) {
   var now = Date.now(), moi = !thay[c] || now - thay[c] > 2500;
   thay[c] = now;   // giữ nguyên trước camera thì không quét lặp
