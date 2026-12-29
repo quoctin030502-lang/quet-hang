@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quét in đơn</title>
 <style>
-body{margin:0;padding:8px;font-family:system-ui,sans-serif;background:#fff;color:#000}
+body{margin:0;padding:8px;font-family:system-ui,sans-serif;background:#0d2b45;color:#fff}
 [hidden]{display:none!important}
-button{font-size:16px;padding:12px;margin-top:6px}
+button{font-size:16px;padding:12px;margin-top:6px;background:#ffe0b2;color:#000;border:0;border-radius:6px}
 .hang{display:flex;gap:6px;flex-wrap:wrap}.hang button{flex:1}
 #cam{position:relative;height:58vh;background:#000;overflow:hidden;margin-top:6px}
 #cam video{width:100%;height:100%;object-fit:contain}
@@ -17,12 +17,14 @@ button{font-size:16px;padding:12px;margin-top:6px}
 #khung.do{border-color:#ff1744;border-width:10px;background:rgba(255,23,68,.5);animation:nhay .25s 5}
 @keyframes nhay{50%{opacity:.15}}
 button.chon{background:#1565c0;color:#fff;font-weight:700}
-#msg{margin-top:8px;padding:12px;font-size:21px;font-weight:700;background:#eee;word-break:break-all}
+#msg{margin-top:8px;padding:12px;font-size:21px;font-weight:700;background:#eee;color:#000;word-break:break-all}
+#bang table{width:100%;border-collapse:collapse;margin-top:6px;background:#fff;color:#000;font-size:17px}
+#bang th,#bang td{border:1px solid #99a;padding:6px;text-align:center}#bang td:first-child{text-align:left}
 #msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.cu{background:#ffe38a}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 13</div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#ffd54f">Phiên bản 15</div>
 <div class="hang"><button id="bCam">Bật camera</button><button id="bDung" hidden>⏸ Tạm dừng</button><button id="bDen" hidden>🔦 Đèn</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
 <div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
 <div id="zoom" class="hang" hidden></div>
@@ -30,6 +32,7 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 <input id="anh" type="file" accept="image/*" capture="environment" hidden>
 <div id="msg">Bấm Bật camera</div>
 <div id="dem" style="font-size:22px;font-weight:700;margin-top:4px"></div><small id="tocDo"></small>
+<div id="bang"></div>
 <div id="san" class="hang"></div>
 <div class="hang"><button id="bTai">🔄 Tải lại mã</button><button id="bCai">Cài đặt</button></div>
 <script>
@@ -68,6 +71,23 @@ function goi(b) {
     .then(function (r) { return r.json(); })
     .finally(function () { clearTimeout(h); });
 }
+// Bảng số đơn hôm nay theo nhà vận chuyển (lấy từ sheet, gồm cả máy thứ hai)
+function veBang(d) {
+  if (!d) return;
+  var ten = Object.keys(d).sort(), tong = [0, 0, 0];
+  ten.forEach(function (t) { d[t].forEach(function (n, i) { tong[i] += n; }); });
+  var cot = tong[2] ? [0, 1, 2] : [0, 1], dau = ['Sáng 8–12h', 'Chiều 13–18h', 'Ngoài giờ'];
+  var bang = document.createElement('table');
+  function hang_(o, the) {
+    var tr = bang.insertRow();
+    o.forEach(function (x) { var td = document.createElement(the || 'td'); td.textContent = x; tr.appendChild(td); });
+  }
+  function so(t, ds) { return [t].concat(cot.map(function (i) { return ds[i]; }), ds[0] + ds[1] + ds[2]); }
+  hang_(['Hôm nay'].concat(cot.map(function (i) { return dau[i]; }), 'Tổng'), 'th');
+  ten.forEach(function (t) { hang_(so(t, d[t])); });
+  hang_(so('TỔNG', tong), 'th');
+  $('bang').innerHTML = ''; $('bang').appendChild(bang);
+}
 function veNut(o, ds, dangChon, chon) {
   $(o).innerHTML = '';
   ds.forEach(function (x) {
@@ -78,7 +98,7 @@ function veNut(o, ds, dangChon, chon) {
   });
 }
 function veSan(cot) {
-  var ds = [''].concat(cot.filter(function (c) { return c !== 'SPX' && c.indexOf('VNPOST') !== 0 && c !== 'CHƯA RÕ'; }));
+  var ds = ['', 'TIKTOK 2']; // chỉ cần 2 nút; các hãng khác tự chia theo luật
   veNut('san', ds.map(function (c) { return [c, c || 'Tự động']; }), san, function (c) {
     san = c; veSan(cot); bao(c ? 'Đang quét vào ' + c : 'Tự chia theo luật', 'ok');
   });
@@ -89,7 +109,7 @@ function tai() {
   goi({ viec: 'ds' }).then(function (r) {
     if (r.loi) return bao(r.loi, 'trung');
     r.nay.forEach(function (c) { nay[c] = true; });
-    cu = r.cu; veSan(r.cot);
+    cu = r.cu; veSan(r.cot); veBang(r.dem);
     bao('Sẵn sàng · tab ' + r.tab + ' có ' + r.nay.length + ' mã', 'ok');
   }).catch(function (e) { bao('Chưa tải được mã: ' + e.message, 'trung'); });
 }
@@ -125,7 +145,7 @@ function gui() {
   goi({ viec: 'ghi', ds: lo }).then(function (r) {
     dang = false;
     if (r.loi) return bao(r.loi + ' (mã vẫn giữ)', 'trung');
-    hang.splice(0, lo.length); luu('hangIn', hang); if (r.tong != null) tongSheet = r.tong; dem();
+    hang.splice(0, lo.length); luu('hangIn', hang); if (r.tong != null) tongSheet = r.tong; veBang(r.dem); dem();
     if (!hang.length && $('msg').textContent.indexOf('Chưa gửi được') === 0) bao('Có mạng lại, đã ghi bù xong', 'ok');
     // Sheet báo trùng mà điện thoại chưa biết (laptop hoặc máy khác đã ghi trước)
     var trung = r.kq.filter(function (x) {
