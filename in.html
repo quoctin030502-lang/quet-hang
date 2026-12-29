@@ -28,13 +28,14 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#ffd54f">Phiên bản 19</div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#ffd54f">Phiên bản 20</div>
 <div class="hang"><button id="bCam">Bật camera</button><button id="bDung" hidden>⏸ Tạm dừng</button><button id="bDen" hidden>🔦 Đèn</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
 <div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
 <div id="zoom" class="hang" hidden></div>
 <div class="hang"><button id="bAnh">📷 Chụp ảnh đọc QR</button><button id="bLo">Lô mới</button></div>
 <input id="anh" type="file" accept="image/*" capture="environment" hidden>
 <div id="msg">Bấm Bật camera</div>
+<div id="oLa" hidden style="margin-top:6px;padding:8px;background:#ffe38a;color:#000;font-weight:700;word-break:break-all"></div>
 <div id="oTrung" hidden><b id="soTrung"></b><div id="dsTrung"></div><button id="bOk">OK, đã xem</button></div>
 <div id="dem" style="font-size:22px;font-weight:700;margin-top:4px"></div><small id="tocDo"></small>
 <div id="bang"></div>
@@ -49,7 +50,7 @@ var nay = {}, cu = {}, thay = {}, tong = 0, audio, track, dung = false, phien = 
 var zoom = doc('zoomQR', 1), zoomSo = 1, idCam = doc('camIn', ''), dsCam = [], chongNhoe = doc('nhoeIn', false), soDoc = 0, dung = false, den = false, lo = doc('loIn', 0), may, khungCho = [], dangDoc = 0; // zoomSo: phóng bằng phần mềm
 var idMay = doc('idMayIn', '') || Math.random().toString(36).slice(2, 10), tongSheet = null; // để sheet phân biệt 2 điện thoại
 luu('idMayIn', idMay);
-var maCuoi = '', lucAn = 0, lucLa = 0, henNhay;
+var maCuoi = '', thayLa = {}, loiDoc = 0, henNhay;
 hang.forEach(function (x) { nay[x.code] = true; });
 
 // Danh sách đơn trùng để xem lại, bấm OK mới xóa (đóng trang mở lại vẫn còn)
@@ -145,12 +146,15 @@ function nhan(tho, now) { // now = lúc chụp khung hình
   var c = tho.trim().toUpperCase();
   // Chỉ nhận đúng dạng mã vận đơn; bỏ link, chữ lạ và mã đơn hàng TikTok (18 số). Không đoán.
   if (!/^((?=.*\d)[A-Z0-9]{8,30}|G[A-Z0-9]{7})$/.test(c) || /^5[78]\d{16}$/.test(c)) { // G + 7 ký tự: mã GHN có thể toàn chữ
-    if (now - lucAn > 2500 && now - lucLa > 2500) {
-      lucLa = now; bao('QR này không phải mã vận đơn (chưa ghi): ' + tho.slice(0, 200), 'cu');
-    }
+    var moiLa = now - (thayLa[c] || 0) > 2500;
+    thayLa[c] = now;
+    // link và mã đơn TikTok 18 số là QR phụ có sẵn trên tem: bỏ qua im lặng như cũ
+    if (!moiLa || /^HTTPS?:/.test(c) || /^5[78]\d{16}$/.test(c)) return;
+    nhay('do'); keu(600, 4);
+    $('oLa').hidden = false;
+    $('oLa').textContent = 'CHƯA GHI, không đúng dạng mã vận đơn: ' + tho.slice(0, 200);
     return;
   }
-  lucAn = now;
   var moi = now - (thay[c] || 0) > 2500;
   thay[c] = now;
   if (!moi) return;
@@ -216,7 +220,7 @@ function luongDoc() {
         w.postMessage({ id: id, anh: anh }, [anh]);
       });
     },
-    dong: function () { w.terminate(); }
+    dong: function () { w.terminate(); Object.keys(cho).forEach(function (id) { xong(id, { loi: 1 }); }); }
   };
 }
 function taiBoDoc() {
@@ -237,7 +241,14 @@ function haiLuong() {
       return createImageBitmap(o).then(function (a) { return l.detect(a, 15000); });
     }));
   }).then(function () {
-    return { toiDa: 2, detect: function (anh) { return ds[luot++ % 2].detect(anh); } };
+    var moiTao = [false, false];
+    return { toiDa: 2, detect: function (anh) {
+      var i = luot++ % 2, l = ds[i], han = moiTao[i] ? 15000 : 3000; // luồng mới cần thời gian nạp
+      return l.detect(anh, han).then(function (kq) { moiTao[i] = false; return kq; }, function (e) {
+        if (ds[i] === l) { ds[i] = luongDoc(); moiTao[i] = true; l.dong(); }
+        throw e;
+      });
+    } };
   }).catch(function () {
     ds.forEach(function (l) { l.dong(); });
     return taiBoDoc().then(function (d) { return { toiDa: 1, detect: function (anh) { return d.detect(anh); } }; });
@@ -249,11 +260,12 @@ function taoMay() {
   boDoc = coSan.then(function (ds) {
     if (ds.indexOf('qr_code') < 0) return haiLuong();
     var d = new BarcodeDetector({ formats: ['qr_code'] });
-    return { toiDa: 3, detect: function (anh) { return d.detect(anh); } };
+    return { toiDa: 3, coSan: true, detect: function (anh) { return d.detect(anh); } };
   });
   boDoc.catch(function () { boDoc = null; });
   return boDoc;
 }
+var CANH_DOC = 1280; // cạnh dài tối đa của khung đem đọc; tem nhỏ khó đọc thì tăng lên 1600
 function chup(lan) {
   if (lan !== phien) return;
   var v = $('v'), W = v.videoWidth, H = v.videoHeight;
@@ -264,7 +276,8 @@ function chup(lan) {
   if (!W) return setTimeout(function () { chup(lan); }, 30);
   if (dung || khungCho.length >= 6) return tiep(); // đang đọc chưa kịp thì khỏi chụp thêm, đỡ nặng máy
   var sw = W / zoomSo, sh = H / zoomSo, luc = Date.now();
-  createImageBitmap(v, (W - sw) / 2, (H - sh) / 2, sw, sh).then(function (anh) {
+  var tl = Math.min(1, CANH_DOC / Math.max(sw, sh)); // thu nhỏ cho đọc nhanh, camera vẫn giữ nét
+  createImageBitmap(v, (W - sw) / 2, (H - sh) / 2, sw, sh, { resizeWidth: Math.round(sw * tl), resizeHeight: Math.round(sh * tl), resizeQuality: 'medium' }).then(function (anh) {
     khungCho.push({ anh: anh, luc: luc });
     docKhung();
   }).catch(function () {});
@@ -272,11 +285,24 @@ function chup(lan) {
 }
 function docKhung() {
   if (dangDoc >= may.toiDa || !khungCho.length) return;
-  var k = khungCho.shift(); dangDoc++;
-  may.detect(k.anh).then(function (ds) {
+  var k = khungCho.shift(), m = may, hen; dangDoc++;
+  // quá hạn thì bỏ khung này, không để kẹt lượt đọc
+  var qua = new Promise(function (_, loi) { hen = setTimeout(loi, 16000 - (m.coSan ? 12000 : 0)); });
+  Promise.race([m.detect(k.anh), qua]).then(function (ds) {
+    loiDoc = 0;
     ds.forEach(function (x) { nhan(x.rawValue, k.luc); });
-  }).catch(function () {}).then(function () { k.anh.close(); dangDoc--; soDoc++; setTimeout(docKhung, 0); });
+  }).catch(function (e) {
+    if (e && e.message) bao('Lỗi khi đọc: ' + e.message, 'trung');
+    if (++loiDoc >= 5) khoiDongLaiBoDoc(m);
+  }).then(function () { clearTimeout(hen); k.anh.close(); dangDoc--; soDoc++; setTimeout(docKhung, 0); });
   docKhung();
+}
+// Bộ đọc có sẵn trên máy lỗi liên tục thì tạo lại (bộ đọc tải ngoài tự thay luồng ở trên)
+function khoiDongLaiBoDoc(m) {
+  loiDoc = 0; nhay('do'); keu(400, 3); bao('Bộ đọc bị đơ, đang khởi động lại...', 'trung');
+  if (!m.coSan) return;
+  boDoc = null;
+  taoMay().then(function (moi) { may = moi; }).catch(function (e) { bao('Không khởi động lại được: ' + e, 'trung'); });
 }
 
 /* ---------- Camera, zoom ---------- */
@@ -364,9 +390,18 @@ $('bCam').onclick = function () {
   moCam();
 };
 $('bTat').onclick = tatCam;
+// Khóa màn hình, nghe điện thoại, chuyển app xong quay lại: mở lại camera và tiếng
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden || $('cam').hidden) return;
+  if (audio) audio.resume();
+  if (!track || track.readyState === 'ended') { tatCam(); return moCam(); }
+  if (!dung) $('v').play().catch(function () {});
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {});
+});
 $('bDung').onclick = function () { datDung(!dung); if (dung) $('v').pause(); else $('v').play(); };
 $('bDen').onclick = function () { den = !den; chinhCam(); };
 $('bLo').onclick = function () {
+  $('oLa').hidden = true;
   if (lo && !confirm('Đếm lại từ 0 cho lô mới? (mã đã quét không bị xóa)')) return;
   lo = 0; luu('loIn', lo); dem();
 };
