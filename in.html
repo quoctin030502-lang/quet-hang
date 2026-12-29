@@ -20,17 +20,22 @@ button.chon{background:#1565c0;color:#fff;font-weight:700}
 #msg{margin-top:8px;padding:12px;font-size:21px;font-weight:700;background:#eee;color:#000;word-break:break-all}
 #bang table{width:100%;border-collapse:collapse;margin-top:6px;background:#fff;color:#000;font-size:17px}
 #bang th,#bang td{border:1px solid #99a;padding:6px;text-align:center}#bang td:first-child{text-align:left}
+#oTrung{margin-top:8px;background:#fff;color:#000;border:4px solid #ff1744;border-radius:6px;padding:8px}
+#dsTrung{max-height:240px;overflow:auto;font-size:16px}
+#dsTrung div{padding:6px 0;border-bottom:1px solid #ddd;word-break:break-all}
+#bOk{width:100%;background:#c62828;color:#fff;font-weight:700}
 #msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.cu{background:#ffe38a}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#ffd54f">Phiên bản 16</div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#ffd54f">Phiên bản 18</div>
 <div class="hang"><button id="bCam">Bật camera</button><button id="bDung" hidden>⏸ Tạm dừng</button><button id="bDen" hidden>🔦 Đèn</button><button id="bTat" hidden>⏹ Tắt camera</button></div>
 <div id="cam" hidden><video id="v" playsinline muted autoplay></video><div id="khung"></div></div>
 <div id="zoom" class="hang" hidden></div>
 <div class="hang"><button id="bAnh">📷 Chụp ảnh đọc QR</button><button id="bLo">Lô mới</button></div>
 <input id="anh" type="file" accept="image/*" capture="environment" hidden>
 <div id="msg">Bấm Bật camera</div>
+<div id="oTrung" hidden><b id="soTrung"></b><div id="dsTrung"></div><button id="bOk">OK, đã xem</button></div>
 <div id="dem" style="font-size:22px;font-weight:700;margin-top:4px"></div><small id="tocDo"></small>
 <div id="bang"></div>
 <div id="san" class="hang"></div>
@@ -47,6 +52,25 @@ luu('idMayIn', idMay);
 var maCuoi = '', lucAn = 0, lucLa = 0, henNhay;
 hang.forEach(function (x) { nay[x.code] = true; });
 
+// Danh sách đơn trùng để xem lại, bấm OK mới xóa (đóng trang mở lại vẫn còn)
+var dsTrung = doc('trungIn', []);
+function ghiNhoTrung(code, ly, luc) {
+  var i = 0; while (i < dsTrung.length && dsTrung[i].code !== code) i++;
+  var x = dsTrung.splice(i, 1)[0] || { code: code, ly: ly, n: 0 };
+  x.n++; x.luc = luc; dsTrung.unshift(x);
+  luu('trungIn', dsTrung); veTrung();
+}
+function veTrung() {
+  $('oTrung').hidden = !dsTrung.length;
+  $('soTrung').textContent = 'Đơn trùng: ' + dsTrung.length;
+  $('dsTrung').innerHTML = '';
+  dsTrung.forEach(function (x) {
+    var d = document.createElement('div'), gio = new Date(x.luc);
+    d.textContent = x.code + ' · ' + x.ly + ' · ' + ('0' + gio.getHours()).slice(-2) + ':' + ('0' + gio.getMinutes()).slice(-2) + (x.n > 1 ? ' · ' + x.n + ' lần' : '');
+    $('dsTrung').appendChild(d);
+  });
+}
+$('bOk').onclick = function () { dsTrung = []; luu('trungIn', dsTrung); veTrung(); };
 function bao(t, c) { $('msg').textContent = t; $('msg').className = c || ''; }
 function dem() { $('dem').textContent = 'Lô này: ' + lo + ' · Đã quét ' + tong + (hang.length ? ' · chờ ghi ' + hang.length : '') + (tongSheet === null ? '' : ' · trên sheet ' + tongSheet); veKhung(); }
 // Khung: vàng = còn mã chưa ghi xong, trắng = đã ghi hết
@@ -65,8 +89,8 @@ function keu(f, n) {
 }
 function goi(b) {
   b.khoa = cfg.khoa;
-  // quá 30 giây không trả lời thì bỏ, gửi lại sau (mã vẫn nằm trong hàng chờ)
-  var c = new AbortController(), h = setTimeout(function () { c.abort(); }, 30000);
+  // quá 90 giây không trả lời thì bỏ, gửi lại sau (mã vẫn nằm trong hàng chờ)
+  var c = new AbortController(), h = setTimeout(function () { c.abort(); }, 90000);
   return fetch(cfg.url, { method: 'POST', body: JSON.stringify(b), signal: c.signal })
     .then(function (r) { return r.json(); })
     .finally(function () { clearTimeout(h); });
@@ -134,6 +158,8 @@ function nhan(tho, now) { // now = lúc chụp khung hình
   if (trungNay) { nhay('do'); keu(400, 3); bao('✔ Đã quét rồi: ' + c, 'trung'); }
   else if (cu[c]) { nhay('do'); keu(900, 2); bao('TRÙNG tab ' + cu[c] + ' (đã tách ra cột TRÙNG ĐƠN): ' + c, 'trung'); }
   else { nhay('xanh'); keu(2400, 1); bao(c, 'ok'); }
+  if (trungNay) ghiNhoTrung(c, 'quét lại trong ngày', now);
+  else if (cu[c]) ghiNhoTrung(c, 'đã có ở tab ' + cu[c], now);
   if (!daLuu) bao('Máy không lưu tạm được, đừng đóng trang khi còn chờ ghi: ' + c, 'trung');
   if (navigator.vibrate) navigator.vibrate(40);
   dem(); gui();
@@ -147,13 +173,14 @@ function gui() {
     if (r.loi) return bao(r.loi + ' (mã vẫn giữ)', 'trung');
     hang.splice(0, lo.length); luu('hangIn', hang); if (r.tong != null) tongSheet = r.tong; veBang(r.dem); dem();
     if (!hang.length && $('msg').textContent.indexOf('Chưa gửi được') === 0) bao('Có mạng lại, đã ghi bù xong', 'ok');
-    // Sheet báo trùng mà điện thoại chưa biết (laptop hoặc máy khác đã ghi trước)
+    // Sheet báo trùng mà điện thoại chưa biết (ngày trước, laptop hoặc máy khác đã ghi)
     var trung = r.kq.filter(function (x) {
-      return x.trung && lo.some(function (y) { return y.code === x.code && !y.dup; });
+      return (x.trung || x.cu) && lo.some(function (y) { return y.code === x.code && !y.dup && !y.cu; });
     });
     if (trung.length) {
       nhay('do'); keu(400, 3);
-      bao('Sheet đã có sẵn: ' + trung.map(function (x) { return x.code; }).join(', '), 'trung');
+      trung.forEach(function (x) { ghiNhoTrung(x.code, x.cu ? 'đã có ở tab ' + x.cu : 'sheet đã có sẵn', Date.now()); });
+      bao('Sheet báo TRÙNG: ' + trung.map(function (x) { return x.code + (x.cu ? ' (tab ' + x.cu + ')' : ''); }).join(', '), 'trung');
     } else {
       var x = r.kq[r.kq.length - 1];
       if (x && !x.trung && !cu[x.code] && x.code === maCuoi && $('msg').className === 'ok') bao('Đã ghi: ' + x.code + ' → ' + x.loai, 'ok');
@@ -382,7 +409,7 @@ setInterval(function () { // để biết máy đọc nhanh hay chậm
   if (!$('cam').hidden) $('tocDo').textContent = 'Đọc ' + soDoc / 2 + ' khung/giây · cam ' + $('v').videoWidth + 'x' + $('v').videoHeight;
   soDoc = 0;
 }, 2000);
-dem(); tai();
+dem(); veTrung(); tai();
 taoMay().catch(function () {}); // tải sẵn bộ đọc để bấm Bật camera là chạy
 </script>
 </body>
