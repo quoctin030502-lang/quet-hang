@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quét hàng hoàn</title>
 <style>
-body{margin:0;padding:10px;font-family:system-ui,sans-serif;background:#fff;color:#000}
+body{margin:0;padding:10px;font-family:system-ui,sans-serif;background:#ffd54f;color:#000}
+button,select,input{background:#fff;color:#000;border:2px solid #5d4037;border-radius:6px}
 button,select,input{font-size:17px;padding:12px;width:100%;box-sizing:border-box;margin-top:8px}
 .hai{display:flex;gap:8px}
 [hidden]{display:none!important}
@@ -19,12 +20,18 @@ button,select,input{font-size:17px;padding:12px;width:100%;box-sizing:border-box
 label{display:block;margin-top:8px}
 #so{position:absolute;left:0;right:0;bottom:0;padding:6px;background:rgba(0,0,0,.65);color:#fff;font-size:20px;font-weight:700;text-align:center}
 #do{margin-top:8px;padding:14px;font-size:20px;font-weight:700;background:#d00;color:#fff;word-break:break-all}
-#msg{margin-top:10px;padding:14px;font-size:20px;font-weight:700;background:#eee;word-break:break-all}
+#msg{margin-top:10px;padding:14px;font-size:20px;font-weight:700;background:#fff;border:2px solid #5d4037;word-break:break-all}
+#oTrung{margin-top:8px;background:#fff;border:4px solid #d50000;border-radius:6px;padding:8px}
+#dsTrung{max-height:240px;overflow:auto;font-size:16px}
+#dsTrung div{padding:6px 0;border-bottom:1px solid #ddd;word-break:break-all}
+#oTrung button{background:#c62828;color:#fff;font-weight:700}
+#bang table{width:100%;border-collapse:collapse;margin-top:8px;background:#fff;font-size:16px}
+#bang th,#bang td{border:1px solid #5d4037;padding:6px 3px;text-align:center}#bang td:first-child{text-align:left}
 #msg.ok{background:#c9f5c9}#msg.trung{background:#ffb3b3}#msg.lon{background:#ffe38a}
 </style>
 </head>
 <body>
-<div style="text-align:right;font-size:14px;font-weight:700;color:#1565c0">Phiên bản 2</div>
+<div style="text-align:right;font-size:14px;font-weight:700;color:#000">Phiên bản 3</div>
 <div class="hai">
   <select id="col"><option value="0">Ghi vào cột A</option><option value="1">Ghi vào cột B</option></select>
   <button id="bCam">Bật camera</button>
@@ -38,6 +45,8 @@ label{display:block;margin-top:8px}
 <div id="do" hidden></div>
 <div id="msg">Bấm Bật camera để quét</div>
 <div id="cho"></div>
+<div id="oTrung" hidden><b id="soTrung"></b><div id="dsTrung"></div><button id="bOk">OK, đã xem</button></div>
+<div id="bang"></div>
 <input id="tay" placeholder="Gõ mã rồi Enter (khi camera không đọc được)">
 <label id="lZoom" hidden>Phóng to <input id="zoom" type="range"></label>
 <label id="lSang" hidden>Độ sáng (nắng gắt thì kéo sang trái) <input id="sang" type="range"></label>
@@ -88,6 +97,60 @@ function nhan(code) {
   gui();
 }
 
+/* ---------- Đếm đơn hôm nay và danh sách bắn trùng (lưu trong điện thoại) ---------- */
+var so_ = doc('bgDem', {});
+function ngay() { var d = new Date(); return d.getDate() + '.' + (d.getMonth() + 1); }
+function moiNgay() { if (so_.ngay !== ngay()) so_ = { ngay: ngay(), bang: {}, hangCua: {}, trung: [] }; }
+function demKq(x, lo) { // x: kết quả sheet trả về, lo: các mã vừa gửi
+  moiNgay();
+  var it = lo.filter(function (y) { return y.code === x.code; })[0] || { ts: Date.now() };
+  var h = x.hang || so_.hangCua[x.code] || 'Khác';
+  var o = so_.bang[h] || (so_.bang[h] = [0, 0, 0, 0]); // sáng, chiều, ngoài giờ, lần bắn trùng
+  if (x.kq === 'ok') {
+    so_.hangCua[x.code] = h;
+    var gio = new Date(it.ts).getHours();
+    o[gio >= 8 && gio < 12 ? 0 : gio >= 13 && gio < 18 ? 1 : 2]++;
+  } else {
+    o[3]++;
+    var i = 0; while (i < so_.trung.length && so_.trung[i].code !== x.code) i++;
+    var t = so_.trung.splice(i, 1)[0] || { code: x.code, n: 0 };
+    t.n++; t.luc = it.ts; t.ly = x.kq === 'trung' ? 'đã quét rồi' : 'đã có ở cột kia';
+    so_.trung.unshift(t);
+  }
+  luu('bgDem', so_); veDem();
+}
+function veDem() {
+  moiNgay();
+  $('oTrung').hidden = !so_.trung.length;
+  var lan = so_.trung.reduce(function (a, x) { return a + x.n; }, 0);
+  $('soTrung').textContent = 'Bắn trùng: ' + so_.trung.length + ' mã, ' + lan + ' lần';
+  $('dsTrung').innerHTML = '';
+  so_.trung.forEach(function (x) {
+    var d = document.createElement('div'), g = new Date(x.luc);
+    d.textContent = x.code + ' · ' + x.ly + ' · ' + ('0' + g.getHours()).slice(-2) + ':' + ('0' + g.getMinutes()).slice(-2) + ' · ' + x.n + ' lần';
+    $('dsTrung').appendChild(d);
+  });
+  var ten = Object.keys(so_.bang).sort(), tong = [0, 0, 0, 0];
+  $('bang').innerHTML = '';
+  if (!ten.length) return;
+  ten.forEach(function (t) { tong.forEach(function (_, i) { tong[i] += so_.bang[t][i]; }); });
+  var cot = tong[2] ? [0, 1, 3, 2] : [0, 1, 3], dau = ['Sáng 8–12h', 'Chiều 13–18h', 'Ngoài giờ', 'Trùng (lần)'];
+  var bang = document.createElement('table');
+  function dong(o, the) {
+    var tr = bang.insertRow();
+    o.forEach(function (x, k) {
+      var td = document.createElement(the || 'td'); td.textContent = x; tr.appendChild(td);
+      if (cot[k - 1] === 3) { td.style.background = '#ffe0e0'; td.style.color = '#c62828'; }
+    });
+  }
+  function so(t, ds) { return [t].concat(cot.map(function (i) { return ds[i]; }), ds[0] + ds[1] + ds[2]); }
+  dong(['Hôm nay'].concat(cot.map(function (i) { return dau[i]; }), 'Tổng'), 'th');
+  ten.forEach(function (t) { dong(so(t, so_.bang[t])); });
+  dong(so('TỔNG', tong), 'th');
+  $('bang').appendChild(bang);
+}
+$('bOk').onclick = function () { so_.trung = []; luu('bgDem', so_); veDem(); }; // chỉ xóa danh sách, số đếm giữ nguyên
+
 function gui() {
   if (dang || !hang.length) return;
   dang = true;
@@ -98,9 +161,10 @@ function gui() {
     hang.splice(0, r.ds.length); luu('hang', hang); dem();
     var xau = null, loai = '';
     r.ds.forEach(function (x) {
+      demKq(x, lo);
       if (x.kq === 'ok') lonHang(x);
-      else if (x.kq === 'trung') { xau = 'ĐƠN TRÙNG: ' + x.code; loai = 'trung'; nhay('do', 900); canhBao(xau); keu([2800, 2800], 0.16); }
-      else { xau = 'Mã đã có ở cột kia: ' + x.code; loai = 'lon'; canhBao(xau); keu([700, 700], 0.4); }
+      else if (x.kq === 'trung') { xau = 'ĐƠN TRÙNG: ' + x.code; loai = 'trung'; nhay('do', 900); keu([2800, 2800], 0.16); }
+      else { xau = 'Mã đã có ở cột kia: ' + x.code; loai = 'lon'; keu([700, 700], 0.4); }
     });
     if (xau) bao(xau, loai); else bao('Đã ghi ' + r.ds[r.ds.length - 1].code + ' (' + r.ds.length + ' mã)', 'ok');
     gui();
@@ -375,6 +439,7 @@ $('bTao').onclick = function () {
 setInterval(gui, 5000);
 veChon();
 dem();
+veDem();
 taoMay().catch(function () {}); // tải sẵn bộ đọc
 </script>
 </body>
