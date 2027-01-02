@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quét hàng hoàn</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:17px system-ui,sans-serif;background:#e8f4f3;color:#14302f}
+main{max-width:520px;margin:auto;padding:12px 12px 90px}
+h1{margin:0;padding:14px;background:#00696b;color:#fff;font-size:21px;text-align:center}
+section{background:#fff;border-radius:12px;padding:12px;margin-top:12px;border-left:8px solid #00a6a6}
+section.bset{border-color:#f29f05}section.loi{border-color:#d7263d}
+label{display:block;font-weight:700;margin:4px 0}
+input,textarea{width:100%;font:inherit;padding:11px;border:2px solid #b7d3d1;border-radius:8px}
+button,.nut{font:inherit;font-weight:700;border:0;border-radius:8px;padding:11px 14px;background:#d5eeec;color:#00494b}
+.hang{display:flex;gap:8px;align-items:center;margin-bottom:6px}.hang input{flex:1;min-width:0}
+video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:cover;background:#000}
+.on{background:#f29f05;color:#000}
+#ds button{display:block;width:100%;text-align:left;margin-top:5px;font-weight:400;background:#fff4dc;color:#3d2a00}
+.nut{display:inline-block;margin:8px 6px 0 0}.nut input{display:none}
+#luu{position:fixed;left:12px;right:12px;bottom:12px;padding:16px;background:#137a3a;color:#fff;font-size:20px}
+#luu:disabled{background:#8aa39a}
+#tin{font-weight:700;margin-top:6px}.do{color:#c1121f}.xanh{color:#137a3a}
+</style></head><body>
+<h1>Quét hàng hoàn</h1>
+<main>
+<section id="caidat" hidden>
+<label>Link web app (đuôi /exec)</label><input id="url">
+<label>PIN</label><input id="pin" type="password" inputmode="numeric">
+<button id="vao">Lưu cài đặt</button>
+</section>
+<video id="cam" playsinline muted hidden></video>
+<button id="tat" hidden style="width:100%">Tắt camera</button>
+<section>
+<label>Mã nhận</label>
+<div class="hang"><input id="maNhan" autocapitalize="characters"><button data-quet="maNhan">📷 Quét</button></div>
+<div id="trung"></div>
+<label>Mã gốc (nếu có)</label>
+<div class="hang"><input id="maGoc" autocapitalize="characters"><button data-quet="maGoc">📷 Quét</button></div>
+</section>
+<section class="bset">
+<label>Thêm mã hàng</label>
+<div class="hang"><button data-loc="BSET" class="on">BSET</button><button data-loc="TGVI">TGVI</button><button data-loc="">Khác</button></div>
+<input id="tim" placeholder="Gõ số (vd 100) hoặc tên">
+<div id="ds"></div><div id="chon"></div>
+</section>
+<section class="loi">
+<label>Hàng lỗi / sai sót</label>
+<button id="sai">⚠️ Đóng sai sản phẩm</button>
+<textarea id="moTa" rows="2" placeholder="Miêu tả chi tiết"></textarea>
+<label class="nut">📸 Chụp hình<input id="anh" type="file" accept="image/*" capture="environment"></label>
+<label class="nut">🎥 Quay video<input id="vid" type="file" accept="video/*" capture="environment"></label>
+<div id="tep"></div>
+</section>
+<div id="tin"></div>
+<button id="tai" hidden>Tải lại danh sách mã</button>
+</main>
+<button id="luu">✅ Lưu vào sheet</button>
+<script>
+const $ = id => document.getElementById(id);
+const S = {list:[], items:[], files:[], loc:'BSET', dong:0, sai:false, id:crypto.randomUUID(), stream:null, busy:false};
+const ma = id => $(id).value.trim().toUpperCase();
+const bao = (t, loi) => { $('tin').textContent = t; $('tin').className = loi ? 'do' : 'xanh'; if (loi) alert(t); };
+const store = {get:k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+               set:(k,v) => { try { localStorage.setItem(k,v); } catch {} }};
+
+async function api(action, data) {
+  const r = await fetch($('url').value.trim(), {method:'POST', headers:{'Content-Type':'text/plain'},
+    body: JSON.stringify({...data, action, pin:$('pin').value})});
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error);
+  return j;
+}
+async function init() {
+  try { S.list = (await api('init')).list; $('caidat').hidden = true; $('tai').hidden = true; ve(); bao('Sẵn sàng'); }
+  catch (e) { $('caidat').hidden = false; $('tai').hidden = false; bao('Chưa kết nối được: ' + e.message, true); }
+}
+
+function ve() {
+  const q = $('tim').value.trim().toUpperCase();
+  $('ds').replaceChildren();
+  if (q) S.list.filter(([c,t]) => (S.loc ? c.startsWith(S.loc) : !/^(BSET|TGVI)/.test(c))
+      && (c.includes(q) || t.toUpperCase().includes(q)))
+    .slice(0,8).forEach(([c,t]) => nut($('ds'), c + ': ' + t, () => {
+      const co = S.items.find(i => i.code === c);
+      co ? co.qty++ : S.items.push({code:c, ten:t, qty:1});
+      $('tim').value = ''; ve();
+    }));
+  $('chon').replaceChildren();
+  S.items.forEach((it, i) => {
+    const p = document.createElement('p'); p.textContent = it.code + ': ' + it.ten; $('chon').append(p);
+    const h = document.createElement('div'); h.className = 'hang'; $('chon').append(h);
+    nut(h, '−', () => { if (--it.qty < 1) S.items.splice(i,1); ve(); });
+    const b = document.createElement('b'); b.textContent = 'SL ' + it.qty; h.append(b);
+    nut(h, '+', () => { it.qty = Math.min(50, it.qty + 1); ve(); });
+  });
+}
+function nut(cha, chu, lam) { const b = document.createElement('button'); b.textContent = chu; b.onclick = lam; cha.append(b); }
+
+async function kiemTra() {
+  const m = ma('maNhan'); S.dong = 0; $('trung').textContent = ''; $('luu').disabled = false;
+  if (!m) return;
+  try {
+    const {dong} = await api('check', {maNhan:m});
+    if (m !== ma('maNhan')) return;
+    S.dong = dong; $('luu').disabled = !!dong;
+    $('trung').textContent = dong ? '✔️ Mã này đã nhập rồi (dòng ' + dong + '), không cho lưu' : 'Mã mới, lưu được';
+    $('trung').className = dong ? 'do' : 'xanh';
+    if (dong && navigator.vibrate) navigator.vibrate([200,100,200]);
+  } catch (e) { bao(e.message, true); }
+}
+
+function tatCam() {
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  S.stream = null; $('cam').hidden = $('tat').hidden = true;
+}
+async function quet(o) {
+  tatCam();
+  if (!('BarcodeDetector' in window)) return bao('Mở bằng Chrome trên Android mới quét được', true);
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment', width:{ideal:1280}}});
+    S.stream = st; $('cam').srcObject = st; $('cam').hidden = $('tat').hidden = false;
+    await $('cam').play(); scrollTo(0,0);
+    const det = new BarcodeDetector({formats:['code_128','code_39','qr_code','itf','ean_13','data_matrix']});
+    let truoc = '';
+    while (S.stream === st) {
+      const kq = await det.detect($('cam')).catch(() => []);
+      const v = kq.length ? kq[0].rawValue.trim().toUpperCase() : '';
+      if (v && v === truoc && /^[A-Z0-9._\-]{4,40}$/.test(v)) {   // đọc trùng 2 lần mới nhận
+        $(o).value = v; tatCam(); navigator.vibrate && navigator.vibrate(100);
+        if (o === 'maNhan') kiemTra();
+        return;
+      }
+      truoc = v;
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch (e) { tatCam(); bao('Không mở được camera: ' + e.message, true); }
+}
+
+const b64 = blob => new Promise((ok, loi) => { const r = new FileReader();
+  r.onload = () => ok(r.result.split(',')[1]); r.onerror = loi; r.readAsDataURL(blob); });
+async function nenAnh(f) {
+  const img = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas'); c.width = img.width*k; c.height = img.height*k;
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', .8));
+}
+function veTep() {
+  $('tep').replaceChildren();
+  S.files.forEach((f,i) => nut($('tep'), f.ten + ' ✕', () => { S.files.splice(i,1); veTep(); }));
+}
+async function them(input, loai) {
+  const f = input.files[0]; input.value = '';
+  if (!f) return;
+  const blob = loai === 'Ảnh' ? await nenAnh(f) : f;
+  if (blob.size > 25e6) return bao('Video nặng quá 25MB, quay ngắn lại hoặc chỉnh camera về 720p', true);
+  S.files.push({blob, mime: blob.type || 'video/mp4', ten: loai + ' ' + (S.files.length + 1)}); veTep();
+}
+
+async function luu() {
+  if (S.busy || S.dong) return;
+  if (!ma('maNhan') || !S.items.length) return bao('Cần mã nhận và ít nhất 1 mã hàng', true);
+  S.busy = true; $('luu').disabled = true; tatCam();
+  try {
+    const maNhan = ma('maNhan'), links = [];
+    for (const f of S.files) {
+      bao('Đang tải ' + f.ten + '…');
+      f.url = f.url || (await api('upload', {maNhan, mime:f.mime, data: await b64(f.blob)})).url;
+      links.push({ten:f.ten, url:f.url});
+    }
+    bao('Đang ghi vào sheet…');
+    const note = [S.sai ? 'ĐÓNG SAI SẢN PHẨM' : '', $('moTa').value.trim()].filter(Boolean).join(': ');
+    const {dong} = await api('save', {id:S.id, maNhan, maGoc:ma('maGoc'), items:S.items, note, links});
+    ['maNhan','maGoc','moTa','tim'].forEach(i => $(i).value = '');
+    Object.assign(S, {items:[], files:[], sai:false, dong:0, id:crypto.randomUUID()});
+    $('sai').className = ''; $('trung').textContent = ''; ve(); veTep();
+    bao('Đã lưu ở dòng ' + dong); scrollTo(0,0);
+  } catch (e) { bao('Chưa lưu được: ' + e.message, true); }
+  S.busy = false; $('luu').disabled = !!S.dong;
+}
+
+document.querySelectorAll('[data-quet]').forEach(b => b.onclick = () => quet(b.dataset.quet));
+document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => {
+  S.loc = b.dataset.loc;
+  document.querySelectorAll('[data-loc]').forEach(x => x.className = x === b ? 'on' : ''); ve();
+});
+$('tat').onclick = tatCam; $('tim').oninput = ve; $('maNhan').onchange = kiemTra; $('luu').onclick = luu;
+$('sai').onclick = () => { S.sai = !S.sai; $('sai').className = S.sai ? 'on' : ''; };
+$('anh').onchange = e => them(e.target, 'Ảnh'); $('vid').onchange = e => them(e.target, 'Video');
+$('tai').onclick = init;
+$('vao').onclick = () => { store.set('aq_url', $('url').value.trim()); store.set('aq_pin', $('pin').value); init(); };
+$('url').value = store.get('aq_url'); $('pin').value = store.get('aq_pin');
+if ($('url').value) init(); else $('caidat').hidden = false;
+</script></body></html>
