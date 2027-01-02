@@ -21,7 +21,7 @@ video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:c
 #luu:disabled{background:#8aa39a}
 #tin{font-weight:700;margin-top:6px}.do{color:#c1121f}.xanh{color:#137a3a}
 </style></head><body>
-<h1>Quét hàng hoàn <small id="ver">trang v5, script ?</small></h1>
+<h1>Quét hàng hoàn <small id="ver">trang v6, script ?</small></h1>
 <main>
 <section id="caidat" hidden>
 <label>Link web app (đuôi /exec)</label><input id="url">
@@ -69,7 +69,7 @@ async function api(action, data) {
   return j;
 }
 async function init() {
-  try { const kq = await api("init"); S.list = kq.list; $("ver").textContent = "trang v5, script v" + (kq.ver || 1); $('caidat').hidden = true; $('tai').hidden = true; ve(); bao('Sẵn sàng'); }
+  try { const kq = await api("init"); S.list = kq.list; $("ver").textContent = "trang v6, script v" + (kq.ver || 1); $('caidat').hidden = true; $('tai').hidden = true; ve(); bao('Sẵn sàng'); }
   catch (e) { $('caidat').hidden = false; $('tai').hidden = false; bao('Chưa kết nối được: ' + e.message, true); }
 }
 
@@ -85,16 +85,15 @@ function ve() {
     tao('p', 'Cục ' + (i+1) + ': ' + u.code + ', ' + u.ten, $('chon'));
     u.parts.forEach(([col, std, ten]) => {
       const v = u.v[col], m = tao('div', '', $('chon')); m.className = 'mon';
-      tao('b', ten + ': xài được ' + (std ? std - v[0] - v[1] : v[2]) + (std ? ' / ' + std : ''), m);
+      tao('b', ten + ': xài được ' + (std ? std - v[0] - v[1] - v[3] : v[2]) + (std ? ' / ' + std : ''), m);
       const dem = (k, nhan) => {
         tao('span', nhan, m);
-        nut(m, '−', () => { if (k === 1 && !std) v[1] = Math.max(0, v[1]-1); else if (k === 2) v[2] = Math.max(0, v[2]-1); else if (v[0] + v[1] < std) v[k]++; ve(); });
+        nut(m, '−', () => { if (k === 1 && !std) v[1] = Math.max(0, v[1]-1); else if (k === 2) v[2] = Math.max(0, v[2]-1); else if (v[0] + v[1] + v[3] < std) v[k]++; ve(); });
         tao('span', v[k], m);
         nut(m, '+', () => { if (k === 1 && !std) v[1]++; else if (k === 2) v[2]++; else v[k] = Math.max(0, v[k]-1); ve(); });
       };
       if (std) {
-        dem(0, 'Hư'); nut(m, 'Hết date', () => { v[3] = v[3] ? 0 : 1; ve(); });
-        if (v[3]) m.lastChild.className = 'on';
+        dem(0, 'Hư'); tao('i', '', m).style.flexBasis = '100%'; dem(3, 'Hết date');
       } else dem(2, 'Nhận');
       if (u.moThieu) dem(1, 'Thiếu');
     });
@@ -105,7 +104,7 @@ function ve() {
     if (u.parts.length) nut($('chon'), 'Thiếu hàng', () => { u.moThieu = !u.moThieu; if (!u.moThieu) Object.values(u.v).forEach(v => v[1] = 0); ve(); });
   });
 }
-function them1(code, ten, parts) { S.units.push({code, ten, parts, sai:false, v:Object.fromEntries(parts.map(p => [p[0], [0,0,0]]))}); }
+function them1(code, ten, parts) { S.units.push({code, ten, parts, sai:false, v:Object.fromEntries(parts.map(p => [p[0], [0,0,0,0]]))}); }
 function nut(cha, chu, lam) { const b = document.createElement('button'); b.textContent = chu; b.onclick = lam; cha.append(b); }
 
 async function kiemTra() {
