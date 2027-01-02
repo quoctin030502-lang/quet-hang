@@ -16,6 +16,7 @@ video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:c
 .on{background:#f29f05;color:#000}
 #ds button{display:block;width:100%;text-align:left;margin-top:5px;font-weight:400;background:#fff4dc;color:#3d2a00}
 .nut{display:inline-block;margin:8px 6px 0 0}.nut input{display:none}
+.mon{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid #ddd;padding:6px 0}.mon b{flex:1 0 100%}.mon button{padding:8px 14px}
 #luu{position:fixed;left:12px;right:12px;bottom:12px;padding:16px;background:#137a3a;color:#fff;font-size:20px}
 #luu:disabled{background:#8aa39a}
 #tin{font-weight:700;margin-top:6px}.do{color:#c1121f}.xanh{color:#137a3a}
@@ -43,9 +44,7 @@ video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:c
 <div id="ds"></div><div id="chon"></div>
 </section>
 <section class="loi">
-<label>Hàng lỗi / sai sót</label>
-<button id="sai">⚠️ Đóng sai sản phẩm</button>
-<textarea id="moTa" rows="2" placeholder="Miêu tả chi tiết"></textarea>
+<label>Ảnh / video (bắt buộc khi thiếu hàng)</label>
 <label class="nut">📸 Chụp hình<input id="anh" type="file" accept="image/*" capture="environment"></label>
 <label class="nut">🎥 Quay video<input id="vid" type="file" accept="video/*" capture="environment"></label>
 <div id="tep"></div>
@@ -56,7 +55,7 @@ video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:c
 <button id="luu">✅ Lưu vào sheet</button>
 <script>
 const $ = id => document.getElementById(id);
-const S = {list:[], items:[], files:[], loc:'BSET', dong:0, sai:false, id:crypto.randomUUID(), stream:null, busy:false};
+const S = {list:[], units:[], files:[], loc:'BSET', dong:0, id:crypto.randomUUID(), stream:null, busy:false};
 const ma = id => $(id).value.trim().toUpperCase();
 const bao = (t, loi) => { $('tin').textContent = t; $('tin').className = loi ? 'do' : 'xanh'; if (loi) alert(t); };
 const store = {get:k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
@@ -79,20 +78,31 @@ function ve() {
   $('ds').replaceChildren();
   if (q) S.list.filter(([c,t]) => (S.loc ? c.startsWith(S.loc) : !/^(BSET|TGVI)/.test(c))
       && (c.includes(q) || t.toUpperCase().includes(q)))
-    .slice(0,8).forEach(([c,t]) => nut($('ds'), c + ': ' + t, () => {
-      const co = S.items.find(i => i.code === c);
-      co ? co.qty++ : S.items.push({code:c, ten:t, qty:1});
-      $('tim').value = ''; ve();
-    }));
+    .slice(0,8).forEach(([c,t,,p]) => nut($('ds'), c + ': ' + t, () => { them1(c,t,p); $('tim').value = ''; ve(); }));
   $('chon').replaceChildren();
-  S.items.forEach((it, i) => {
-    const p = document.createElement('p'); p.textContent = it.code + ': ' + it.ten; $('chon').append(p);
-    const h = document.createElement('div'); h.className = 'hang'; $('chon').append(h);
-    nut(h, '−', () => { if (--it.qty < 1) S.items.splice(i,1); ve(); });
-    const b = document.createElement('b'); b.textContent = 'SL ' + it.qty; h.append(b);
-    nut(h, '+', () => { it.qty = Math.min(50, it.qty + 1); ve(); });
+  S.units.forEach((u, i) => {
+    const tao = (the, chu, cha) => { const e = document.createElement(the); e.textContent = chu; cha.append(e); return e; };
+    tao('p', 'Cục ' + (i+1) + ': ' + u.code + ', ' + u.ten, $('chon'));
+    u.parts.forEach(([col, std, ten]) => {
+      const v = u.v[col], m = tao('div', '', $('chon')); m.className = 'mon';
+      tao('b', ten + ': xài được ' + (std ? std - v[0] - v[1] : v[2]) + (std ? ' / ' + std : ''), m);
+      const dem = (k, nhan) => {
+        tao('span', nhan, m);
+        nut(m, '−', () => { if (k === 2) v[2] = Math.max(0, v[2]-1); else if (v[0] + v[1] < std) v[k]++; ve(); });
+        tao('span', v[k], m);
+        nut(m, '+', () => { if (k === 2) v[2]++; else v[k] = Math.max(0, v[k]-1); ve(); });
+      };
+      if (!std) return dem(2, 'Nhận');
+      dem(0, 'Hư'); if (u.moThieu) dem(1, 'Thiếu');
+    });
+    const h = tao('div', '', $('chon')); h.className = 'hang';
+    nut(h, 'Sai sản phẩm', () => { u.sai = !u.sai; ve(); }); if (u.sai) h.lastChild.className = 'on';
+    nut(h, '+1 cục', () => { them1(u.code, u.ten, u.parts); ve(); });
+    nut(h, 'Bỏ', () => { S.units.splice(i,1); ve(); });
+    if (u.parts.some(p => p[1])) nut($('chon'), 'Thiếu hàng', () => { u.moThieu = !u.moThieu; if (!u.moThieu) Object.values(u.v).forEach(v => v[1] = 0); ve(); });
   });
 }
+function them1(code, ten, parts) { S.units.push({code, ten, parts, sai:false, v:Object.fromEntries(parts.map(p => [p[0], [0,0,0]]))}); }
 function nut(cha, chu, lam) { const b = document.createElement('button'); b.textContent = chu; b.onclick = lam; cha.append(b); }
 
 async function kiemTra() {
@@ -157,7 +167,9 @@ async function them(input, loai) {
 
 async function luu() {
   if (S.busy || S.dong) return;
-  if (!ma('maNhan') || !S.items.length) return bao('Cần mã nhận và ít nhất 1 mã hàng', true);
+  if (!ma('maNhan') || !S.units.length) return bao('Cần mã nhận và ít nhất 1 mã hàng', true);
+  if (S.units.some(u => Object.values(u.v).some(v => v[1])) && !(S.files.some(f => f.ten.startsWith('Ảnh')) && S.files.some(f => f.ten.startsWith('Video'))))
+    return bao('Thiếu hàng phải chụp hình và quay video', true);
   S.busy = true; $('luu').disabled = true; tatCam();
   try {
     const maNhan = ma('maNhan'), links = [];
@@ -167,11 +179,10 @@ async function luu() {
       links.push({ten:f.ten, url:f.url});
     }
     bao('Đang ghi vào sheet…');
-    const note = [S.sai ? 'ĐÓNG SAI SẢN PHẨM' : '', $('moTa').value.trim()].filter(Boolean).join(': ');
-    const {dong} = await api('save', {id:S.id, maNhan, maGoc:ma('maGoc'), items:S.items, note, links});
-    ['maNhan','maGoc','moTa','tim'].forEach(i => $(i).value = '');
-    Object.assign(S, {items:[], files:[], sai:false, dong:0, id:crypto.randomUUID()});
-    $('sai').className = ''; $('trung').textContent = ''; ve(); veTep();
+    const {dong} = await api('save', {id:S.id, maNhan, maGoc:ma('maGoc'), units:S.units, links});
+    ['maNhan','maGoc','tim'].forEach(i => $(i).value = '');
+    Object.assign(S, {units:[], files:[], dong:0, id:crypto.randomUUID()});
+    $('trung').textContent = ''; ve(); veTep();
     bao('Đã lưu ở dòng ' + dong); scrollTo(0,0);
   } catch (e) { bao('Chưa lưu được: ' + e.message, true); }
   S.busy = false; $('luu').disabled = !!S.dong;
@@ -183,7 +194,6 @@ document.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-loc]').forEach(x => x.className = x === b ? 'on' : ''); ve();
 });
 $('tat').onclick = tatCam; $('tim').oninput = ve; $('maNhan').onchange = kiemTra; $('luu').onclick = luu;
-$('sai').onclick = () => { S.sai = !S.sai; $('sai').className = S.sai ? 'on' : ''; };
 $('anh').onchange = e => them(e.target, 'Ảnh'); $('vid').onchange = e => them(e.target, 'Video');
 $('tai').onclick = init;
 $('vao').onclick = () => { store.set('aq_url', $('url').value.trim()); store.set('aq_pin', $('pin').value); init(); };
