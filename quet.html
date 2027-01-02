@@ -21,7 +21,7 @@ video{width:100%;border-radius:12px;margin-top:10px;max-height:45vh;object-fit:c
 #luu:disabled{background:#8aa39a}
 #tin{font-weight:700;margin-top:6px}.do{color:#c1121f}.xanh{color:#137a3a}
 </style></head><body>
-<h1>Quét hàng hoàn <small id="ver">trang v2, script ?</small></h1>
+<h1>Quét hàng hoàn <small id="ver">trang v3, script ?</small></h1>
 <main>
 <section id="caidat" hidden>
 <label>Link web app (đuôi /exec)</label><input id="url">
@@ -69,7 +69,7 @@ async function api(action, data) {
   return j;
 }
 async function init() {
-  try { const kq = await api("init"); S.list = kq.list; $("ver").textContent = "trang v2, script v" + (kq.ver || 1); $('caidat').hidden = true; $('tai').hidden = true; ve(); bao('Sẵn sàng'); }
+  try { const kq = await api("init"); S.list = kq.list; $("ver").textContent = "trang v3, script v" + (kq.ver || 1); $('caidat').hidden = true; $('tai').hidden = true; ve(); bao('Sẵn sàng'); }
   catch (e) { $('caidat').hidden = false; $('tai').hidden = false; bao('Chưa kết nối được: ' + e.message, true); }
 }
 
@@ -88,18 +88,18 @@ function ve() {
       tao('b', ten + ': xài được ' + (std ? std - v[0] - v[1] : v[2]) + (std ? ' / ' + std : ''), m);
       const dem = (k, nhan) => {
         tao('span', nhan, m);
-        nut(m, '−', () => { if (k === 2) v[2] = Math.max(0, v[2]-1); else if (v[0] + v[1] < std) v[k]++; ve(); });
+        nut(m, '−', () => { if (k === 1 && !std) v[1] = Math.max(0, v[1]-1); else if (k === 2) v[2] = Math.max(0, v[2]-1); else if (v[0] + v[1] < std) v[k]++; ve(); });
         tao('span', v[k], m);
-        nut(m, '+', () => { if (k === 2) v[2]++; else v[k] = Math.max(0, v[k]-1); ve(); });
+        nut(m, '+', () => { if (k === 1 && !std) v[1]++; else if (k === 2) v[2]++; else v[k] = Math.max(0, v[k]-1); ve(); });
       };
-      if (!std) return dem(2, 'Nhận');
-      dem(0, 'Hư'); if (u.moThieu) dem(1, 'Thiếu');
+      if (std) dem(0, 'Hư'); else dem(2, 'Nhận');
+      if (u.moThieu) dem(1, 'Thiếu');
     });
     const h = tao('div', '', $('chon')); h.className = 'hang';
     nut(h, 'Sai sản phẩm', () => { u.sai = !u.sai; ve(); }); if (u.sai) h.lastChild.className = 'on';
     nut(h, '+1 cục', () => { them1(u.code, u.ten, u.parts); ve(); });
     nut(h, 'Bỏ', () => { S.units.splice(i,1); ve(); });
-    if (u.parts.some(p => p[1])) nut($('chon'), 'Thiếu hàng', () => { u.moThieu = !u.moThieu; if (!u.moThieu) Object.values(u.v).forEach(v => v[1] = 0); ve(); });
+    if (u.parts.length) nut($('chon'), 'Thiếu hàng', () => { u.moThieu = !u.moThieu; if (!u.moThieu) Object.values(u.v).forEach(v => v[1] = 0); ve(); });
   });
 }
 function them1(code, ten, parts) { S.units.push({code, ten, parts, sai:false, v:Object.fromEntries(parts.map(p => [p[0], [0,0,0]]))}); }
@@ -168,7 +168,7 @@ async function them(input, loai) {
 async function luu() {
   if (S.busy || S.dong) return;
   if (!ma('maNhan') || !S.units.length) return bao('Cần mã nhận và ít nhất 1 mã hàng', true);
-  if (S.units.some(u => Object.values(u.v).some(v => v[1])) && !(S.files.some(f => f.ten.startsWith('Ảnh')) && S.files.some(f => f.ten.startsWith('Video'))))
+  if (S.units.some(u => u.parts.some(([c,std]) => u.v[c][1] || (!std && !u.v[c][2]))) && !(S.files.some(f => f.ten.startsWith('Ảnh')) && S.files.some(f => f.ten.startsWith('Video'))))
     return bao('Thiếu hàng phải chụp hình và quay video', true);
   S.busy = true; $('luu').disabled = true; tatCam();
   try {
